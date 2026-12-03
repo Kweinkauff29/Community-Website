@@ -3044,6 +3044,27 @@
       .public-list-property-body { min-width: 0; }
     }
 
+    /* Auto embeds take their height from normal-flow content, including pagination and footer. */
+    html.idx-auto-height { height: auto; overflow: hidden; }
+    html.idx-auto-height body.is-embedded {
+      display: flow-root; height: auto; min-height: 0; overflow: visible;
+    }
+    html.idx-auto-height body.is-embedded .main-container {
+      height: auto; min-height: 0; overflow: visible; align-items: flex-start; transition: none;
+    }
+    html.idx-auto-height .main-container .listings-section {
+      min-width: 0; height: auto !important; overflow: visible !important;
+    }
+    html.idx-auto-height .map-section,
+    html.idx-auto-height .main-container.mobile-map-view .map-section {
+      height: clamp(420px, 55vw, 680px) !important;
+    }
+    html.idx-auto-height .listings-grid {
+      grid-template-columns: repeat(auto-fill, minmax(min(100%, 290px), 1fr));
+    }
+    html.idx-auto-height body * { scrollbar-width: none; }
+    html.idx-auto-height body *::-webkit-scrollbar { display: none; }
+
     body.is-embedded.idx-detail-flow {
       display: block; height: auto; overflow: visible; background: #f4f7fb;
     }
@@ -3103,7 +3124,7 @@
   </style>
 </head>
 
-<body data-ui-build="2026.12.03.2">
+<body data-ui-build="2026.12.03.3">
 
   <!-- Loading Overlay -->
   <div class="loading-overlay" id="loadingOverlay" style="display:none">
@@ -3851,7 +3872,7 @@
   <!-- CCOR IDX Plug-in Application Logic -->
   <script>
     // Telemetry & Build Identifier
-        const CCOR_IDX_UI_BUILD = '2026.12.03.2';
+        const CCOR_IDX_UI_BUILD = '2026.12.03.3';
     console.log('[CCOR IDX Plug-in] UI build:', CCOR_IDX_UI_BUILD);
 
     // XSS Hardening & URL Sanitization Helpers (Phase 7.3C1A)
@@ -4213,6 +4234,7 @@
     // --- DOM Loaded ---
     document.addEventListener('DOMContentLoaded', async () => {
       if (IS_EMBEDDED) document.body.classList.add('is-embedded');
+      if (EXPAND_EMBEDDED_DETAIL) document.documentElement.classList.add('idx-auto-height');
 
       // Check for Showcase Grid Mode (e.g. data-layout="grid" or layout=grid)
       const urlLayout = urlParams.get('layout') || urlParams.get('mode');
@@ -4229,12 +4251,13 @@
         const resizeObserver = new ResizeObserver(updateAdaptiveEmbedHeight);
         const selectors = isGridShowcase ? ['#mainContainer'] :
           ['.filters-container', '.carousels-wrapper', '.mobile-view-toggle-bar', '#recentlyViewedSection', '.landing-header-banner'];
-        if (EXPAND_EMBEDDED_DETAIL) selectors.push('#detailOverlay');
+        if (EXPAND_EMBEDDED_DETAIL) resizeObserver.observe(document.body);
         for (const selector of selectors) {
           const element = document.querySelector(selector);
           if (element) resizeObserver.observe(element);
         }
         window.addEventListener('resize', updateAdaptiveEmbedHeight);
+        document.fonts?.ready.then(updateAdaptiveEmbedHeight);
         window.addEventListener('message', event => {
           if (event.source === window.parent && event.data?.type === 'SNEAK_MEASURE' && event.data.siteKey === SITE_KEY) {
             updateAdaptiveEmbedHeight();
@@ -6338,8 +6361,9 @@
         const recentHeight = recent?.offsetHeight ? recent.offsetHeight + 24 : 0;
         // Measure required space independently of the iframe's current height so it can also shrink.
         const detailOpen = document.body.classList.contains('idx-detail-flow');
-        const targetH = detailOpen
-          ? Math.ceil(document.getElementById('detailOverlay').getBoundingClientRect().height)
+        const targetH = EXPAND_EMBEDDED_DETAIL
+          ? Math.max(140, Math.ceil(document.body.getBoundingClientRect().height))
+          : detailOpen ? Math.ceil(document.getElementById('detailOverlay').getBoundingClientRect().height)
           : document.body.classList.contains('layout-grid-showcase') ? Math.ceil(rect.bottom + window.scrollY)
           : Math.ceil(rect.top + window.scrollY + (window.innerWidth <= 600 ? 480 : 620) + recentHeight);
         try {
@@ -6348,6 +6372,7 @@
             siteKey: SITE_KEY,
             height: targetH,
             detailOpen,
+            contentSized: EXPAND_EMBEDDED_DETAIL,
             recentlyViewedActive: isRecentActive
           }, '*');
         } catch {}

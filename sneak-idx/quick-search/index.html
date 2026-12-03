@@ -17,6 +17,8 @@
     /* The iframe is the clipping boundary. A shorter overflow-hidden body
        clips open menus in WebKit even after the parent expands the iframe. */
     html { height: 100%; }
+    html, body, .qs-dropdown { scrollbar-width: none; }
+    html::-webkit-scrollbar, body::-webkit-scrollbar, .qs-dropdown::-webkit-scrollbar { display: none; }
     html, body {
       overflow: visible;
       margin: 0;

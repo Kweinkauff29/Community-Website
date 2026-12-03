@@ -26,7 +26,7 @@ export { getListingMediaUrls };
 import { notifyOwner } from './sneak-shared/notify-owner.js';
 import { isAccountEntitled } from './sneak-shared/entitlement.js';
 
-export const SNEAK_IDX_BUILD = '2026.12.03.2';
+export const SNEAK_IDX_BUILD = '2026.12.03.3';
 
 function capabilityEnabled(value, defaultValue = true) {
     if (value === undefined || value === null || value === '') return defaultValue;
@@ -407,7 +407,7 @@ export async function handleHostedPortal(req, env) {
     if(url.searchParams.get('ccor_listing'))frame.searchParams.set('ccor_listing',url.searchParams.get('ccor_listing'));
     if(url.searchParams.get('signin')==='1')frame.searchParams.set('signin','1');
     const src=frame.href.replaceAll('&','&amp;').replaceAll('"','&quot;');
-    return new Response(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Secure Property Search</title></head><body style="margin:0"><iframe src="${src}" title="Secure property search" style="border:0;width:100%;height:100vh;display:block" allow="geolocation"></iframe><script>const u=new URL(location.href);u.searchParams.delete('auth_code');history.replaceState(null,'',u);const frame=document.querySelector('iframe');window.addEventListener('message',event=>{if(event.source!==frame.contentWindow||event.origin!==location.origin||event.data?.type!=='SNEAK_RESIZE')return;if(event.data.siteKey!==new URL(frame.src).searchParams.get('site'))return;const height=Number(event.data.height);const detail=event.data.detailOpen===true;if(Number.isFinite(height)&&height>=140&&height<=(detail?16000:3500)){frame.style.height=height+'px';if(frame.dataset.detailOpen!==String(detail)&&frame.getBoundingClientRect().top<0)frame.scrollIntoView({block:'start'});frame.dataset.detailOpen=detail;}});</script></body></html>`,{headers:{'Content-Type':'text/html;charset=utf-8','Cache-Control':'no-store','Referrer-Policy':'no-referrer','Content-Security-Policy':"default-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; frame-ancestors 'none'"}});
+    return new Response(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Secure Property Search</title></head><body style="margin:0"><iframe src="${src}" title="Secure property search" style="border:0;width:100%;height:100vh;display:block" allow="geolocation"></iframe><script>const u=new URL(location.href);u.searchParams.delete('auth_code');history.replaceState(null,'',u);const frame=document.querySelector('iframe');window.addEventListener('message',event=>{if(event.source!==frame.contentWindow||event.origin!==location.origin||event.data?.type!=='SNEAK_RESIZE')return;if(event.data.siteKey!==new URL(frame.src).searchParams.get('site'))return;const height=Number(event.data.height);const detail=event.data.detailOpen===true;if(Number.isFinite(height)&&height>=140&&height<=(event.data.contentSized===true||detail?24000:3500)){frame.style.height=height+'px';if(frame.dataset.detailOpen!==String(detail)&&frame.getBoundingClientRect().top<0)frame.scrollIntoView({block:'start'});frame.dataset.detailOpen=detail;}});</script></body></html>`,{headers:{'Content-Type':'text/html;charset=utf-8','Cache-Control':'no-store','Referrer-Policy':'no-referrer','Content-Security-Policy':"default-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; frame-ancestors 'none'"}});
 }
 
 async function handleBootstrap(req, url, env) {

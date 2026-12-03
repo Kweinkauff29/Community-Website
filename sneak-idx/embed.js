@@ -356,9 +356,10 @@
 
         // Construct iframe URL with signed session token and deterministic build version
         const separator = widgetPath.includes('?') ? '&' : '?';
-        const buildVersion = '2026.12.03.2';
+        const buildVersion = '2026.12.03.3';
         let iframeUrl = `${baseUrl}${widgetPath}${separator}site=${encodeURIComponent(siteKey)}&session=${encodeURIComponent(data.session)}&embed=true&v=${encodeURIComponent(buildVersion)}`;
-        if (widgetPath.startsWith(widgetRoot) && heightMode !== 'fill' && !isFixedHeight) iframeUrl += '&detail_flow=1';
+        const contentHeight = widgetPath.startsWith(widgetRoot) && heightMode !== 'fill' && !isFixedHeight;
+        if (contentHeight) iframeUrl += '&detail_flow=1';
         if (data.hostPageUrl) {
             iframeUrl += `&host_page=${encodeURIComponent(data.hostPageUrl)}`;
         }
@@ -477,7 +478,7 @@
         iframe.title = `CCOR IDX Real Estate Search (${siteKey})`;
         iframe.style.width = '100%';
         iframe.style.height = computedHeight;
-        iframe.style.minHeight = isQuickSearch ? '160px' : isShowcase ? '0' : '550px';
+        iframe.style.minHeight = isQuickSearch ? '160px' : contentHeight || isShowcase ? '0' : '550px';
         iframe.style.border = 'none';
         iframe.style.display = 'block';
         iframe.style.overflow = 'hidden';
@@ -521,13 +522,14 @@
         let reportedHeight = null;
         let lastAppliedHeight = 0;
         let detailOpen = false;
+        let contentSized = false;
         function applyHeight() {
             if (!container.isConnected || isQuickSearch) return;
             const fallback = customHeight && /^\d+px$/.test(customHeight)
                 ? Number.parseInt(customHeight, 10)
                 : getRecommendedSearchHeight(container.clientWidth || window.innerWidth, window.innerHeight);
-            const target = isShowcase || detailOpen ? (reportedHeight ?? fallback) : Math.max(fallback, reportedHeight ?? 0);
-            if (Math.abs(target - lastAppliedHeight) <= 2) return;
+            const target = contentSized || isShowcase || detailOpen ? (reportedHeight ?? fallback) : Math.max(fallback, reportedHeight ?? 0);
+            if (target === lastAppliedHeight) return;
             lastAppliedHeight = target;
             iframe.style.height = target + 'px';
         }
@@ -539,7 +541,8 @@
                 e.source !== iframe.contentWindow || e.data.siteKey !== siteKey) return;
             const newHeight = Math.ceil(Number(e.data.height));
             const opensDetail = !isQuickSearch && e.data.detailOpen === true;
-            if (!Number.isFinite(newHeight) || newHeight < 140 || newHeight > (opensDetail ? 16000 : 3500)) return;
+            const fitsContent = contentHeight && e.data.contentSized === true;
+            if (!Number.isFinite(newHeight) || newHeight < 140 || newHeight > (fitsContent || opensDetail ? 24000 : 3500)) return;
             if (isQuickSearch) {
                 const base = Number(e.data.baseHeight);
                 const baseH = Number.isFinite(base) && base >= 140 && base <= newHeight ? base : newHeight;
@@ -552,6 +555,7 @@
             } else {
                 const detailChanged = detailOpen !== opensDetail;
                 detailOpen = opensDetail;
+                contentSized = fitsContent;
                 reportedHeight = newHeight;
                 applyHeight();
                 if (detailChanged && iframe.getBoundingClientRect().top < 0) {

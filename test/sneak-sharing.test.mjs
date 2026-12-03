@@ -528,7 +528,7 @@ describe('SNEAK IDX Phase 7.3C3B — Safe Property Sharing + Shared Lists', () =
         assert.match(embed, /data\.hostPageUrl/);
         assert.match(embed, /ccor_list/);
         assert.match(embed, /e\.source !== iframe\.contentWindow/);
-        assert.match(embed, /newHeight < 140 \|\| newHeight > \(opensDetail \? 16000 : 3500\)/);
+        assert.match(embed, /newHeight < 140 \|\| newHeight > \(fitsContent \|\| opensDetail \? 24000 : 3500\)/);
     });
 
     test('29. Unavailable property deep links remain generic and serving paths contain no Bridge call', () => {

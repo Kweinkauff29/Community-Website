@@ -1025,15 +1025,15 @@ describe('SNEAK IDX Phase 2.2 Test Suite', () => {
         assert.ok(Array.isArray(data.data));
     });
 
-    test('PHASE 7.4B2: Serving and frontend build versions are uniformly bumped to 2026.12.03.2', () => {
+    test('PHASE 7.4B2: Serving and frontend build versions are uniformly bumped to 2026.12.03.3', () => {
         const searchHtml = fs.readFileSync(path.join(rootDir, 'sneak-idx/search/index.html'), 'utf8');
         const embedJs = fs.readFileSync(path.join(rootDir, 'sneak-idx/embed.js'), 'utf8');
         const servingWorker = fs.readFileSync(path.join(rootDir, 'SneakIDXWorker.js'), 'utf8');
 
-        assert.ok(searchHtml.includes('data-ui-build="2026.12.03.2"'), 'search/index.html must have data-ui-build="2026.12.03.2"');
-        assert.ok(searchHtml.includes("CCOR_IDX_UI_BUILD = '2026.12.03.2'"), "search/index.html must have CCOR_IDX_UI_BUILD = '2026.12.03.2'");
-        assert.ok(embedJs.includes("const buildVersion = '2026.12.03.2'"), "embed.js must have buildVersion = '2026.12.03.2'");
-        assert.ok(servingWorker.includes("SNEAK_IDX_BUILD = '2026.12.03.2'"), 'SneakIDXWorker.js must expose the 7.4B2 build');
+        assert.ok(searchHtml.includes('data-ui-build="2026.12.03.3"'), 'search/index.html must have data-ui-build="2026.12.03.3"');
+        assert.ok(searchHtml.includes("CCOR_IDX_UI_BUILD = '2026.12.03.3'"), "search/index.html must have CCOR_IDX_UI_BUILD = '2026.12.03.3'");
+        assert.ok(embedJs.includes("const buildVersion = '2026.12.03.3'"), "embed.js must have buildVersion = '2026.12.03.3'");
+        assert.ok(servingWorker.includes("SNEAK_IDX_BUILD = '2026.12.03.3'"), 'SneakIDXWorker.js must expose the 7.4B2 build');
         assert.ok(embedJs.includes('ccor_listing'), 'embed.js must forward ccor_listing deep link parameter');
         assert.ok(searchHtml.includes('initialDeepListingKey'), 'search/index.html must parse initialDeepListingKey');
         assert.ok(searchHtml.includes('updateSavedSearchAlert'), 'search/index.html must implement updateSavedSearchAlert');
@@ -1071,7 +1071,7 @@ describe('SNEAK IDX Phase 2.2 Test Suite', () => {
         assert.ok(embedJs.includes("e.data.type !== 'SNEAK_RESIZE'"), 'must validate SNEAK_RESIZE message type');
         assert.ok(embedJs.includes("e.data.siteKey !== siteKey"), 'must validate siteKey');
         assert.ok(embedJs.includes("e.source !== iframe.contentWindow"), 'must validate contentWindow source');
-        assert.ok(embedJs.includes("newHeight < 140 || newHeight > (opensDetail ? 16000 : 3500)"), 'must validate reasonable height bounds');
+        assert.ok(embedJs.includes("newHeight < 140 || newHeight > (fitsContent || opensDetail ? 24000 : 3500)"), 'must validate reasonable height bounds');
     });
 });
 
