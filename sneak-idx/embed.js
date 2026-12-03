@@ -356,7 +356,7 @@
 
         // Construct iframe URL with signed session token and deterministic build version
         const separator = widgetPath.includes('?') ? '&' : '?';
-        const buildVersion = '2026.12.03.3';
+        const buildVersion = '2026.12.03.4';
         let iframeUrl = `${baseUrl}${widgetPath}${separator}site=${encodeURIComponent(siteKey)}&session=${encodeURIComponent(data.session)}&embed=true&v=${encodeURIComponent(buildVersion)}`;
         const contentHeight = widgetPath.startsWith(widgetRoot) && heightMode !== 'fill' && !isFixedHeight;
         if (contentHeight) iframeUrl += '&detail_flow=1';

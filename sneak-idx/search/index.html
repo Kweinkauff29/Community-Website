@@ -3124,7 +3124,7 @@
   </style>
 </head>
 
-<body data-ui-build="2026.12.03.3">
+<body data-ui-build="2026.12.03.4">
 
   <!-- Loading Overlay -->
   <div class="loading-overlay" id="loadingOverlay" style="display:none">
@@ -3872,7 +3872,7 @@
   <!-- CCOR IDX Plug-in Application Logic -->
   <script>
     // Telemetry & Build Identifier
-        const CCOR_IDX_UI_BUILD = '2026.12.03.3';
+        const CCOR_IDX_UI_BUILD = '2026.12.03.4';
     console.log('[CCOR IDX Plug-in] UI build:', CCOR_IDX_UI_BUILD);
 
     // XSS Hardening & URL Sanitization Helpers (Phase 7.3C1A)
@@ -3905,6 +3905,15 @@
     const SITE_KEY = urlParams.get('site') || 'demo-ccor';
     const IS_EMBEDDED = urlParams.get('embed') === 'true';
     const EXPAND_EMBEDDED_DETAIL = IS_EMBEDDED && urlParams.get('detail_flow') === '1' && window.parent !== window;
+    const requestedPageSize = Number(urlParams.get('results_per_page'));
+    const compactPageSize = IS_EMBEDDED && Number.isInteger(requestedPageSize) && requestedPageSize >= 1
+      ? Math.min(24, requestedPageSize) : null;
+    const narrowResults = window.matchMedia('(max-width: 740px)');
+    function resultsPerPage() {
+      if (document.body.classList.contains('layout-grid-showcase')) return 4;
+      return compactPageSize ? (narrowResults.matches ? Math.min(2, compactPageSize) : compactPageSize) : 24;
+    }
+
     let detailReturnFocus = null;
     let detailContactAnchor = null;
     
@@ -5395,7 +5404,7 @@
       try {
         const queryParams = buildFilterParams(true);
         queryParams.set('page', page);
-        queryParams.set('limit', document.body.classList.contains('layout-grid-showcase') ? 4 : 24);
+        queryParams.set('limit', resultsPerPage());
         if (document.body.classList.contains('layout-grid-showcase')) queryParams.set('status', 'All');
 
         const res = await fetch(`${API_BASE}/idx/v1/search?${queryParams.toString()}`, {
@@ -5761,8 +5770,15 @@
       prevBtn.disabled = pagination.page <= 1;
       nextBtn.disabled = pagination.page >= pagination.totalPages;
 
-      prevBtn.onclick = () => { if (pagination.page > 1) fetchListings(pagination.page - 1, Boolean(currentViewportBounds && spatialState.mode !== 'radius')); };
-      nextBtn.onclick = () => { if (pagination.page < pagination.totalPages) fetchListings(pagination.page + 1, Boolean(currentViewportBounds && spatialState.mode !== 'radius')); };
+      async function changePage(page) {
+        if (page < 1 || page > pagination.totalPages) return;
+        await fetchListings(page, Boolean(currentViewportBounds && spatialState.mode !== 'radius'));
+        if (compactPageSize && !document.body.classList.contains('idx-detail-flow')) {
+          document.getElementById('listingsGrid').scrollIntoView({block:'start'});
+        }
+      }
+      prevBtn.onclick = () => changePage(pagination.page - 1);
+      nextBtn.onclick = () => changePage(pagination.page + 1);
     }
 
     // --- Authoritative Listing Detail Modal ---
@@ -7283,6 +7299,12 @@
       const publicSharedListClose = document.getElementById('publicSharedListClose');
       if (publicSharedListClose) publicSharedListClose.onclick = () => document.getElementById('publicSharedListModal').classList.remove('open');
       document.addEventListener('keydown', event => { if (event.key === 'Escape') closeCompareModal(); });
+
+      if (compactPageSize) {
+        narrowResults.addEventListener('change', () => {
+          fetchListings(1, Boolean(currentViewportBounds && spatialState.mode !== 'radius'));
+        });
+      }
 
       // An iframe height change is layout activity, not a user panning the map.
       let mapResizeTimer;
