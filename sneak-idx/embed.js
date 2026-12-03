@@ -356,8 +356,9 @@
 
         // Construct iframe URL with signed session token and deterministic build version
         const separator = widgetPath.includes('?') ? '&' : '?';
-        const buildVersion = '2026.12.03.1';
+        const buildVersion = '2026.12.03.2';
         let iframeUrl = `${baseUrl}${widgetPath}${separator}site=${encodeURIComponent(siteKey)}&session=${encodeURIComponent(data.session)}&embed=true&v=${encodeURIComponent(buildVersion)}`;
+        if (widgetPath.startsWith(widgetRoot) && heightMode !== 'fill' && !isFixedHeight) iframeUrl += '&detail_flow=1';
         if (data.hostPageUrl) {
             iframeUrl += `&host_page=${encodeURIComponent(data.hostPageUrl)}`;
         }
@@ -519,12 +520,13 @@
         const frameOrigin = new URL(iframeUrl).origin;
         let reportedHeight = null;
         let lastAppliedHeight = 0;
+        let detailOpen = false;
         function applyHeight() {
             if (!container.isConnected || isQuickSearch) return;
             const fallback = customHeight && /^\d+px$/.test(customHeight)
                 ? Number.parseInt(customHeight, 10)
                 : getRecommendedSearchHeight(container.clientWidth || window.innerWidth, window.innerHeight);
-            const target = isShowcase ? (reportedHeight ?? fallback) : Math.max(fallback, reportedHeight ?? 0);
+            const target = isShowcase || detailOpen ? (reportedHeight ?? fallback) : Math.max(fallback, reportedHeight ?? 0);
             if (Math.abs(target - lastAppliedHeight) <= 2) return;
             lastAppliedHeight = target;
             iframe.style.height = target + 'px';
@@ -536,7 +538,8 @@
             if (!e.data || e.data.type !== 'SNEAK_RESIZE' || e.origin !== frameOrigin ||
                 e.source !== iframe.contentWindow || e.data.siteKey !== siteKey) return;
             const newHeight = Math.ceil(Number(e.data.height));
-            if (!Number.isFinite(newHeight) || newHeight < 140 || newHeight > 3500) return;
+            const opensDetail = !isQuickSearch && e.data.detailOpen === true;
+            if (!Number.isFinite(newHeight) || newHeight < 140 || newHeight > (opensDetail ? 16000 : 3500)) return;
             if (isQuickSearch) {
                 const base = Number(e.data.baseHeight);
                 const baseH = Number.isFinite(base) && base >= 140 && base <= newHeight ? base : newHeight;
@@ -547,8 +550,13 @@
                 iframe.style.left = '0';
                 iframe.style.height = newHeight + 'px';
             } else {
+                const detailChanged = detailOpen !== opensDetail;
+                detailOpen = opensDetail;
                 reportedHeight = newHeight;
                 applyHeight();
+                if (detailChanged && iframe.getBoundingClientRect().top < 0) {
+                    iframe.scrollIntoView({block:'start'});
+                }
             }
         }
         window.addEventListener('resize', applyHeight);

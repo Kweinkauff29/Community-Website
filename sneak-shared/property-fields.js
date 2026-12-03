@@ -43,3 +43,28 @@ export function publicHttps(value) {
         return '';
     }
 }
+
+export async function readPublicPropertyDetails(db, listingKey) {
+    try {
+        const row = await db.prepare(`SELECT details_json FROM sneak_listing_public_details
+            WHERE listing_key=? AND refreshed_at>=datetime('now','-2 days')`).bind(listingKey).first();
+        return row ? JSON.parse(row.details_json) || {} : {};
+    } catch {
+        return {};
+    }
+}
+
+export function publicPropertySections(details, listing) {
+    return Object.entries(propertyFields).map(([title, fields])=>({
+        title,
+        facts:Object.entries(fields).flatMap(([key,label])=>{
+            const value = marketingValue(details[key] ?? listing[key]);
+            if (value === '' || value == null || (value === 0 && ['GarageSpaces','NewConstructionYN'].includes(key))) return [];
+            if (typeof value === 'boolean' || key.endsWith('YN') && (value === 0 || value === 1)) {
+                return [{label,value:value ? 'Yes' : 'No',kind:'text'}];
+            }
+            const kind = /^(TaxAnnualAmount|AssociationFee2?)$/.test(key) && typeof value === 'number' ? 'currency' : 'text';
+            return [{label,value,kind}];
+        })
+    })).filter(section=>section.facts.length);
+}

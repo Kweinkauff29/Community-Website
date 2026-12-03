@@ -1,4 +1,4 @@
-import { marketingValue, propertyFields, publicHttps } from './property-fields.js';
+import { publicPropertySections, publicHttps } from './property-fields.js';
 import { getListingMediaUrls } from './listing-media.js';
 
 const escape = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -28,18 +28,9 @@ export function renderPropertyPage({site, listing, preview = false, details = {}
     const tour = publicHttps(details.tour);
     const factsList = rows => '<dl class="property-specs">'+rows.map(([value,label])=>
         '<div><dt>'+escape(label)+'</dt><dd>'+escape(value)+'</dd></div>').join('')+'</dl>';
-    const extraSections = Object.entries(propertyFields).map(([heading,fields])=>{
-        const rows = Object.entries(fields).flatMap(([key,label])=>{
-            const value = marketingValue(details[key] ?? listing[key]);
-            if (value === '' || value == null) return [];
-            if (value === 0 && ['GarageSpaces','NewConstructionYN'].includes(key)) return [];
-            const formatted = typeof value === 'boolean' ? (value ? 'Yes' : 'No')
-                : key.endsWith('YN') && (value === 0 || value === 1) ? (value ? 'Yes' : 'No')
-                : /^(TaxAnnualAmount|AssociationFee2?)$/.test(key) ? currency(value) : value;
-            return [[formatted,label]];
-        });
-        return rows.length ? '<section><h3>'+escape(heading)+'</h3>'+factsList(rows)+'</section>' : '';
-    }).join('');
+    const extraSections = publicPropertySections(details,listing).map(({title,facts})=>
+        '<section><h3>'+escape(title)+'</h3>'+factsList(facts.map(({label,value,kind})=>
+            [kind === 'currency' ? currency(value) : value,label]))+'</section>').join('');
     const listingFacts = [
         [listing.ListingId,'MLS number'], [listing.StandardStatus,'Status'],
         [listing.ListingContractDate?.slice(0,10),'Listed on'],

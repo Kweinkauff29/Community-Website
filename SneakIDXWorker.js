@@ -1,3 +1,4 @@
+import { readPublicPropertyDetails, publicPropertySections, publicHttps } from './sneak-shared/property-fields.js';
 /**
  * SNEAK IDX Worker (sneak-idx-worker)
  * Multi-tenant IDX API & Service — Phase 2.1 Production Hardened Foundation
@@ -25,7 +26,7 @@ export { getListingMediaUrls };
 import { notifyOwner } from './sneak-shared/notify-owner.js';
 import { isAccountEntitled } from './sneak-shared/entitlement.js';
 
-export const SNEAK_IDX_BUILD = '2026.12.03.1';
+export const SNEAK_IDX_BUILD = '2026.12.03.2';
 
 function capabilityEnabled(value, defaultValue = true) {
     if (value === undefined || value === null || value === '') return defaultValue;
@@ -400,12 +401,13 @@ export async function handleHostedPortal(req, env) {
     const session = await signSessionToken({siteKey:site.site_key,siteId:site.id,origin:url.hostname,iat:now,exp:now+1200},getSigningSecret(env));
     const frame = new URL('/search/',url.origin);
     frame.searchParams.set('site',site.site_key);frame.searchParams.set('session',session);frame.searchParams.set('embed','true');
+    frame.searchParams.set('detail_flow','1');
     frame.searchParams.set('host_page',url.origin+'/portal?site='+encodeURIComponent(site.site_key));
     if(url.searchParams.get('auth_code'))frame.searchParams.set('auth_code',url.searchParams.get('auth_code'));
     if(url.searchParams.get('ccor_listing'))frame.searchParams.set('ccor_listing',url.searchParams.get('ccor_listing'));
     if(url.searchParams.get('signin')==='1')frame.searchParams.set('signin','1');
     const src=frame.href.replaceAll('&','&amp;').replaceAll('"','&quot;');
-    return new Response(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Secure Property Search</title></head><body style="margin:0"><iframe src="${src}" title="Secure property search" style="border:0;width:100%;height:100vh;display:block" allow="geolocation"></iframe><script>const u=new URL(location.href);u.searchParams.delete('auth_code');history.replaceState(null,'',u);const frame=document.querySelector('iframe');window.addEventListener('message',event=>{if(event.source!==frame.contentWindow||event.origin!==location.origin||event.data?.type!=='SNEAK_RESIZE')return;const height=Number(event.data.height);if(Number.isFinite(height)&&height>=140&&height<=3500)frame.style.height=height+'px';});</script></body></html>`,{headers:{'Content-Type':'text/html;charset=utf-8','Cache-Control':'no-store','Referrer-Policy':'no-referrer','Content-Security-Policy':"default-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; frame-ancestors 'none'"}});
+    return new Response(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Secure Property Search</title></head><body style="margin:0"><iframe src="${src}" title="Secure property search" style="border:0;width:100%;height:100vh;display:block" allow="geolocation"></iframe><script>const u=new URL(location.href);u.searchParams.delete('auth_code');history.replaceState(null,'',u);const frame=document.querySelector('iframe');window.addEventListener('message',event=>{if(event.source!==frame.contentWindow||event.origin!==location.origin||event.data?.type!=='SNEAK_RESIZE')return;if(event.data.siteKey!==new URL(frame.src).searchParams.get('site'))return;const height=Number(event.data.height);const detail=event.data.detailOpen===true;if(Number.isFinite(height)&&height>=140&&height<=(detail?16000:3500)){frame.style.height=height+'px';if(frame.dataset.detailOpen!==String(detail)&&frame.getBoundingClientRect().top<0)frame.scrollIntoView({block:'start'});frame.dataset.detailOpen=detail;}});</script></body></html>`,{headers:{'Content-Type':'text/html;charset=utf-8','Cache-Control':'no-store','Referrer-Policy':'no-referrer','Content-Security-Policy':"default-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; frame-ancestors 'none'"}});
 }
 
 async function handleBootstrap(req, url, env) {
@@ -1288,6 +1290,10 @@ async function handleListingDetail(listingKey, site, req, env, ctx, allowedOrigi
     // Canonical synchronized gallery. This is the primary detail/photo contract.
     fullDetails.Media = getListingMediaUrls(fullDetails)
         .map((url, index) => ({ MediaURL: url, Order: index }));
+
+    const extended = await readPublicPropertyDetails(env.DB,fullDetails.ListingKey);
+    fullDetails.PublicPropertySections = publicPropertySections(extended,fullDetails);
+    fullDetails.PublicVirtualTour = publicHttps(extended.tour);
 
     // Note: Usage writes for listing detail views suppressed to protect D1 write quota
     return jsonResponse({ data: fullDetails }, 200, allowedOrigin, 'public, max-age=120, s-maxage=600');

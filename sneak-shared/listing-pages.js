@@ -1,3 +1,4 @@
+import { readPublicPropertyDetails } from './property-fields.js';
 import { renderPropertyDomainWorker } from './property-domain.js';
 import { buildTenantListingScope, isListingIdxEligible, applyListingDisplayControls } from './idx-query.js';
 import { isAccountEntitled } from './entitlement.js';
@@ -35,14 +36,7 @@ async function listingFor(db, site, key) {
 }
 
 async function renderWithDetails(db, renderPage, {site,listing,preview}) {
-    let details = {};
-    try {
-        const row = await db.prepare(`SELECT details_json FROM sneak_listing_public_details
-            WHERE listing_key=? AND refreshed_at>=datetime('now','-2 days')`).bind(listing.ListingKey).first();
-        details = row ? JSON.parse(row.details_json) : {};
-    } catch {
-        // Core listing facts remain available before enrichment or during a partial rollout.
-    }
+    const details = await readPublicPropertyDetails(db,listing.ListingKey);
     return renderPage({site,listing,preview,details});
 }
 

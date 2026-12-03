@@ -3044,6 +3044,33 @@
       .public-list-property-body { min-width: 0; }
     }
 
+    body.is-embedded.idx-detail-flow {
+      display: block; height: auto; overflow: visible; background: #f4f7fb;
+    }
+    body.idx-detail-flow > :has(~ #detailOverlay),
+    body.idx-detail-flow #cartFab, body.idx-detail-flow #compareTray { display: none !important; }
+    body.idx-detail-flow .detail-overlay {
+      position: relative; inset: auto; align-items: start; padding: 8px;
+      background: transparent; backdrop-filter: none;
+    }
+    body.idx-detail-flow .detail-modal { height: auto; max-height: none; overflow: visible; }
+    body.idx-detail-flow .detail-scroll-region { overflow: visible; scrollbar-gutter: auto; }
+    body.idx-detail-flow .detail-gallery-shell { border-radius: 16px 16px 0 0; }
+    body.idx-detail-flow .detail-gallery { height: clamp(220px, 42vw, 500px); }
+    body.idx-detail-flow .detail-end { display: block; }
+    body.idx-detail-flow .contact-overlay {
+      position: static; background: #f4f7fb; backdrop-filter: none; padding: 12px;
+    }
+    .detail-end { display: none; padding: 0 20px 20px; }
+    .detail-end button {
+      color: var(--primary); background: white; border: 1px solid var(--border);
+      border-radius: 8px; padding: 10px 14px; font: inherit; font-weight: 650; cursor: pointer;
+    }
+    @media (max-width: 640px) {
+      body.idx-detail-flow .detail-overlay { padding: 0; }
+      body.idx-detail-flow .detail-gallery-shell { border-radius: 0; }
+    }
+
     /* Showcase presentation: shared by copied embeds and the Focus homepage. */
     body.layout-grid-showcase { height: auto; overflow: visible; background: #fff; }
     body.layout-grid-showcase .filters-container,
@@ -3076,7 +3103,7 @@
   </style>
 </head>
 
-<body data-ui-build="2026.12.03.1">
+<body data-ui-build="2026.12.03.2">
 
   <!-- Loading Overlay -->
   <div class="loading-overlay" id="loadingOverlay" style="display:none">
@@ -3559,6 +3586,7 @@
           <button class="detail-list-btn" id="detailAddToListBtn" type="button"><i class="fas fa-list"></i> Add to List</button>
           <button class="detail-share-btn" id="detailShareBtn" type="button"><i class="fas fa-share-alt"></i> Share</button>
         </div>
+        <a class="published-listing-link" id="detailVirtualTour" target="_blank" rel="noopener noreferrer" hidden>Virtual tour ↗</a>
         <a class="published-listing-link" id="detailPublishedPage" target="_blank" rel="noopener" hidden>Open property website ↗</a>
         <div class="detail-sections">
           <section class="detail-section" id="detailOverviewSection">
@@ -3577,6 +3605,7 @@
             <h3>Listing Information</h3>
             <dl class="detail-fact-grid" id="detailListingInfoFacts"></dl>
           </section>
+          <div id="detailExtraSections"></div>
           <section class="detail-section" id="detailDescriptionSection">
             <h3>Description</h3>
             <div class="detail-description" id="detailDesc"></div>
@@ -3602,6 +3631,7 @@
           </div>
         </div>
       </div>
+      <div class="detail-end"><button id="detailBack" type="button">Back to listings</button></div>
       </div>
     </div>
   </div>
@@ -3821,7 +3851,7 @@
   <!-- CCOR IDX Plug-in Application Logic -->
   <script>
     // Telemetry & Build Identifier
-        const CCOR_IDX_UI_BUILD = '2026.12.03.1';
+        const CCOR_IDX_UI_BUILD = '2026.12.03.2';
     console.log('[CCOR IDX Plug-in] UI build:', CCOR_IDX_UI_BUILD);
 
     // XSS Hardening & URL Sanitization Helpers (Phase 7.3C1A)
@@ -3853,6 +3883,9 @@
     }
     const SITE_KEY = urlParams.get('site') || 'demo-ccor';
     const IS_EMBEDDED = urlParams.get('embed') === 'true';
+    const EXPAND_EMBEDDED_DETAIL = IS_EMBEDDED && urlParams.get('detail_flow') === '1' && window.parent !== window;
+    let detailReturnFocus = null;
+    let detailContactAnchor = null;
     
     // Auth Exchange Code Extraction (Phase 7.3C1A)
     const initialAuthCode = urlParams.get('auth_code') || '';
@@ -4196,6 +4229,7 @@
         const resizeObserver = new ResizeObserver(updateAdaptiveEmbedHeight);
         const selectors = isGridShowcase ? ['#mainContainer'] :
           ['.filters-container', '.carousels-wrapper', '.mobile-view-toggle-bar', '#recentlyViewedSection', '.landing-header-banner'];
+        if (EXPAND_EMBEDDED_DETAIL) selectors.push('#detailOverlay');
         for (const selector of selectors) {
           const element = document.querySelector(selector);
           if (element) resizeObserver.observe(element);
@@ -5744,7 +5778,12 @@
     function renderDetailFactSection(sectionId, containerId, facts) {
       const section = document.getElementById(sectionId);
       const container = document.getElementById(containerId);
-      container.innerHTML = '';
+      populateDetailFacts(container,facts);
+      section.hidden = container.childElementCount === 0;
+    }
+
+    function populateDetailFacts(container, facts) {
+      container.replaceChildren();
       (facts || []).forEach(fact => {
         const wrapper = document.createElement('div');
         wrapper.className = 'detail-fact';
@@ -5756,7 +5795,6 @@
         wrapper.appendChild(value);
         container.appendChild(wrapper);
       });
-      section.hidden = container.childElementCount === 0;
     }
 
     function renderDetailFactSections(facts) {
@@ -5773,6 +5811,24 @@
       propertyLink.hidden = !propertyPath;
       if (propertyPath) propertyLink.href = propertyPath;
       else propertyLink.removeAttribute('href');
+      const tour = document.getElementById('detailVirtualTour');
+      const tourUrl = !loading && item.PublicVirtualTour?.startsWith('https://') ? item.PublicVirtualTour : '';
+      tour.hidden = !tourUrl;
+      if (tourUrl) tour.href = tourUrl;
+      else tour.removeAttribute('href');
+      const sections = document.getElementById('detailExtraSections');
+      sections.replaceChildren();
+      for (const {title,facts} of (loading ? [] : item.PublicPropertySections || [])) {
+        const section = document.createElement('section');
+        section.className = 'detail-section';
+        const heading = document.createElement('h3');
+        heading.textContent = title;
+        const group = document.createElement('dl');
+        group.className = 'detail-fact-grid';
+        section.append(heading,group);
+        sections.append(section);
+        populateDetailFacts(group,facts);
+      }
       const listPrice = detailHydration.positiveNumber(item.ListPrice);
       document.getElementById('detailPrice').textContent = listPrice !== null ? fmt.format(listPrice) : 'Price unavailable';
       const safeAddress = item.UnparsedAddress || 'Address Undisclosed';
@@ -5806,6 +5862,8 @@
 
     function renderDetailUnavailable() {
       currentDetail = null;
+      document.getElementById('detailExtraSections').replaceChildren();
+      document.getElementById('detailVirtualTour').hidden = true;
       setGalleryMedia([]);
       document.getElementById('detailPrice').textContent = '';
       document.getElementById('detailAddr').textContent = 'This property is no longer available.';
@@ -5935,6 +5993,12 @@
       setDetailActionAvailability(false);
       updateDetailCompareButton();
       document.getElementById('detailOverlay').style.display = 'flex';
+      if (EXPAND_EMBEDDED_DETAIL) {
+        detailReturnFocus = document.activeElement;
+        document.body.classList.add('idx-detail-flow');
+        document.getElementById('detailClose').focus({preventScroll:true});
+        updateAdaptiveEmbedHeight();
+      }
       document.getElementById('detailScrollRegion').scrollTop = 0;
 
       const detailPromise = fetch(API_BASE + '/idx/v1/listing/' + encodeURIComponent(listingKey) + '?site=' + encodeURIComponent(SITE_KEY), {
@@ -6272,14 +6336,17 @@
         const recent = document.getElementById('recentlyViewedSection');
         const recentHeight = recent?.offsetHeight ? recent.offsetHeight + 24 : 0;
         // Measure required space independently of the iframe's current height so it can also shrink.
-        const targetH = document.body.classList.contains('layout-grid-showcase')
-          ? Math.ceil(rect.bottom + window.scrollY)
+        const detailOpen = document.body.classList.contains('idx-detail-flow');
+        const targetH = detailOpen
+          ? Math.ceil(document.getElementById('detailOverlay').getBoundingClientRect().height)
+          : document.body.classList.contains('layout-grid-showcase') ? Math.ceil(rect.bottom + window.scrollY)
           : Math.ceil(rect.top + window.scrollY + (window.innerWidth <= 600 ? 480 : 620) + recentHeight);
         try {
           window.parent.postMessage({
             type: 'SNEAK_RESIZE',
             siteKey: SITE_KEY,
             height: targetH,
+            detailOpen,
             recentlyViewedActive: isRecentActive
           }, '*');
         } catch {}
@@ -7014,18 +7081,44 @@
           renderGalleryThumbs();
         }
       };
-      document.getElementById('detailClose').onclick = () => {
+      function closeDetail() {
         detailRequests.cancel();
         document.getElementById('detailOverlay').style.display = 'none';
-      };
+        if (detailContactAnchor) {
+          const contact = document.getElementById('contactOverlay');
+          contact.style.display = 'none';
+          detailContactAnchor.replaceWith(contact);
+          detailContactAnchor = null;
+        }
+        document.body.classList.remove('idx-detail-flow');
+        if (EXPAND_EMBEDDED_DETAIL) {
+          updateAdaptiveEmbedHeight();
+          detailReturnFocus?.focus({preventScroll:true});
+          detailReturnFocus = null;
+        }
+      }
+      document.getElementById('detailClose').onclick = closeDetail;
+      document.getElementById('detailBack').onclick = closeDetail;
+      document.addEventListener('keydown', event => {
+        if (event.key === 'Escape' && document.body.classList.contains('idx-detail-flow') &&
+            document.getElementById('contactOverlay').style.display !== 'flex' && event.target.closest('#detailOverlay')) closeDetail();
+      });
 
       // Contact Form
       document.getElementById('detailContactBtn').onclick = () => {
         document.getElementById('contactAgentLabel').textContent = `Inquiring on: ${currentDetail?.UnparsedAddress || 'Selected Property'}`;
-        document.getElementById('contactOverlay').style.display = 'flex';
+        const contact = document.getElementById('contactOverlay');
+        if (EXPAND_EMBEDDED_DETAIL && !detailContactAnchor) {
+          detailContactAnchor = document.createComment('Contact form position');
+          contact.before(detailContactAnchor);
+          document.querySelector('#detailScrollRegion .detail-end').before(contact);
+        }
+        contact.style.display = 'flex';
+        if (EXPAND_EMBEDDED_DETAIL) contact.querySelector('input')?.focus();
       };
       document.getElementById('contactClose').onclick = () => {
         document.getElementById('contactOverlay').style.display = 'none';
+        if (EXPAND_EMBEDDED_DETAIL) document.getElementById('detailContactBtn').focus();
       };
       document.getElementById('contactForm').onsubmit = handleLeadSubmit;
 
