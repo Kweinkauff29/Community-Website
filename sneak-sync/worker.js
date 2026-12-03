@@ -12,6 +12,7 @@
 
 import { runListingDelta, runFullInventoryBootstrap } from './listing-sync.js';
 import { runOpenHouseSync } from './open-house-sync.js';
+import { refreshPublishedPropertyDetails } from './property-details.js';
 import { runListingReconciliation } from './reconciliation.js';
 
 export const SNEAK_SYNC_BUILD = '2026.09.01.7.4b2';
@@ -98,6 +99,9 @@ export default {
         switch (cron) {
             case "*/15 * * * *":
                 ctx.waitUntil(runListingDelta(env));
+                ctx.waitUntil(refreshPublishedPropertyDetails(env).catch(()=>{
+                    console.error('Published property detail sync failed; retaining existing details.');
+                }));
                 break;
 
             case "7 * * * *":

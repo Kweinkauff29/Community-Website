@@ -217,3 +217,22 @@ node scripts/test-remote-staging.mjs
 node scripts/test-embed-flow.mjs
 ```
 
+
+### Sizing the IDX embed
+
+Use the standard embed snippet for automatic sizing. Listing grids size to the rendered cards, and quick-search menus overlay the page without changing the resting height of the search bar. The full map and results layout keeps a responsive minimum height and reserves space for Recently Viewed.
+
+If a site builder or a resizable layout controls the available height, set a definite height on the target and opt into fill sizing:
+
+```html
+<div id="property-search" style="height: clamp(680px, 85dvh, 1100px); width: 100%"></div>
+<script src="https://sneak-idx-worker.bonitaspringsrealtors.workers.dev/embed.js"
+        data-site="YOUR-SITE-KEY" data-widget="search"
+        data-target="#property-search" data-height-mode="fill" async></script>
+```
+
+Fill sizing follows the slot as it changes. If the site builder wraps the snippet in an additional fixed iframe or clips it with overflow, that outer box still needs to be resized in the builder. For a deliberately fixed iframe, use `data-height-mode="fixed" data-height="850px"`.
+
+### Using a property domain
+
+Publish a listing page and select **Use your own domain** in the member portal. The downloadable Cloudflare Worker serves the page at your domain root. Deploy it in the account that manages the property's domain, then add that domain as a Custom Domain for the Worker. MLS changes and unpublishing still apply, and the inquiry form and analytics stay connected. HTTPS forwarding to the hosted page is also available through registrars that support it.

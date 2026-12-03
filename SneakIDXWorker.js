@@ -25,7 +25,7 @@ export { getListingMediaUrls };
 import { notifyOwner } from './sneak-shared/notify-owner.js';
 import { isAccountEntitled } from './sneak-shared/entitlement.js';
 
-export const SNEAK_IDX_BUILD = '2026.09.25.3';
+export const SNEAK_IDX_BUILD = '2026.12.03.1';
 
 function capabilityEnabled(value, defaultValue = true) {
     if (value === undefined || value === null || value === '') return defaultValue;

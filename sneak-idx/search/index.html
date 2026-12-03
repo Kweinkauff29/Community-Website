@@ -3076,7 +3076,7 @@
   </style>
 </head>
 
-<body data-ui-build="2026.09.25.3">
+<body data-ui-build="2026.12.03.1">
 
   <!-- Loading Overlay -->
   <div class="loading-overlay" id="loadingOverlay" style="display:none">
@@ -3821,7 +3821,7 @@
   <!-- CCOR IDX Plug-in Application Logic -->
   <script>
     // Telemetry & Build Identifier
-        const CCOR_IDX_UI_BUILD = '2026.09.25.3';
+        const CCOR_IDX_UI_BUILD = '2026.12.03.1';
     console.log('[CCOR IDX Plug-in] UI build:', CCOR_IDX_UI_BUILD);
 
     // XSS Hardening & URL Sanitization Helpers (Phase 7.3C1A)
@@ -4189,8 +4189,24 @@
         document.body.classList.add('layout-grid-showcase');
         document.getElementById('mainContainer')?.classList.add('layout-grid-showcase');
         isDesktopMapHidden = true;
-        const showcaseObserver = new ResizeObserver(() => updateAdaptiveEmbedHeight());
-        showcaseObserver.observe(document.getElementById('mainContainer'));
+
+      }
+
+      if (window.parent !== window) {
+        const resizeObserver = new ResizeObserver(updateAdaptiveEmbedHeight);
+        const selectors = isGridShowcase ? ['#mainContainer'] :
+          ['.filters-container', '.carousels-wrapper', '.mobile-view-toggle-bar', '#recentlyViewedSection', '.landing-header-banner'];
+        for (const selector of selectors) {
+          const element = document.querySelector(selector);
+          if (element) resizeObserver.observe(element);
+        }
+        window.addEventListener('resize', updateAdaptiveEmbedHeight);
+        window.addEventListener('message', event => {
+          if (event.source === window.parent && event.data?.type === 'SNEAK_MEASURE' && event.data.siteKey === SITE_KEY) {
+            updateAdaptiveEmbedHeight();
+          }
+        });
+        requestAnimationFrame(updateAdaptiveEmbedHeight);
       }
 
       // Check for Hide Filters Mode
@@ -6251,15 +6267,14 @@
       if (mainContainer) mainContainer.classList.toggle('has-recently-viewed', isRecentActive);
 
       if (window.parent && window.parent !== window) {
-        const docH = Math.max(
-          document.documentElement.scrollHeight,
-          document.body.scrollHeight,
-          document.documentElement.offsetHeight
-        );
-        const baseH = window.innerHeight || 900;
+        if (!mainContainer) return;
+        const rect = mainContainer.getBoundingClientRect();
+        const recent = document.getElementById('recentlyViewedSection');
+        const recentHeight = recent?.offsetHeight ? recent.offsetHeight + 24 : 0;
+        // Measure required space independently of the iframe's current height so it can also shrink.
         const targetH = document.body.classList.contains('layout-grid-showcase')
-          ? Math.ceil(mainContainer.getBoundingClientRect().bottom + window.scrollY)
-          : Math.max(docH, baseH);
+          ? Math.ceil(rect.bottom + window.scrollY)
+          : Math.ceil(rect.top + window.scrollY + (window.innerWidth <= 600 ? 480 : 620) + recentHeight);
         try {
           window.parent.postMessage({
             type: 'SNEAK_RESIZE',

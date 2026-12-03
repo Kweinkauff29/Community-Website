@@ -1,9 +1,10 @@
+import { marketingValue, propertyFields, publicHttps } from './property-fields.js';
 import { getListingMediaUrls } from './listing-media.js';
 
 const escape = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const number = value => Number(value).toLocaleString('en-US');
 
-export function renderPropertyPage({site, listing, preview = false}) {
+export function renderPropertyPage({site, listing, preview = false, details = {}}) {
     const local = [listing.City, [listing.StateOrProvince, listing.PostalCode].filter(Boolean).join(' ')].filter(Boolean).join(', ');
     const title = listing.UnparsedAddress || listing.PropertySubType || 'Featured property';
     const brokerage = listing.ListOfficeName || site.brokerage || site.site_name;
@@ -23,6 +24,30 @@ export function renderPropertyPage({site, listing, preview = false}) {
         [listing.WaterfrontYN === 1 ? 'Yes' : '', 'Waterfront'],
         [listing.ListingId, 'MLS number']
     ].filter(([value]) => value);
+    const currency = value => typeof value === 'number' ? '$' + number(value) : value;
+    const tour = publicHttps(details.tour);
+    const factsList = rows => '<dl class="property-specs">'+rows.map(([value,label])=>
+        '<div><dt>'+escape(label)+'</dt><dd>'+escape(value)+'</dd></div>').join('')+'</dl>';
+    const extraSections = Object.entries(propertyFields).map(([heading,fields])=>{
+        const rows = Object.entries(fields).flatMap(([key,label])=>{
+            const value = marketingValue(details[key] ?? listing[key]);
+            if (value === '' || value == null) return [];
+            if (value === 0 && ['GarageSpaces','NewConstructionYN'].includes(key)) return [];
+            const formatted = typeof value === 'boolean' ? (value ? 'Yes' : 'No')
+                : key.endsWith('YN') && (value === 0 || value === 1) ? (value ? 'Yes' : 'No')
+                : /^(TaxAnnualAmount|AssociationFee2?)$/.test(key) ? currency(value) : value;
+            return [[formatted,label]];
+        });
+        return rows.length ? '<section><h3>'+escape(heading)+'</h3>'+factsList(rows)+'</section>' : '';
+    }).join('');
+    const listingFacts = [
+        [listing.ListingId,'MLS number'], [listing.StandardStatus,'Status'],
+        [listing.ListingContractDate?.slice(0,10),'Listed on'],
+        [listing.ListPrice > 0 ? currency(listing.ListPrice) : null,'List price'],
+        [listing.OriginalListPrice > 0 ? currency(listing.OriginalListPrice) : null,'Original list price'],
+        [listing.ListPrice > 0 && listing.LivingArea > 0 ? currency(Math.round(listing.ListPrice/listing.LivingArea)) : null,'Price per sq ft'],
+        [agent,'Listing agent'], [brokerage,'Listing office'], [listing.OriginatingSystemName,'MLS source']
+    ].filter(([value])=>value);
     const photoLinks = images.map((url,i) =>
         '<a href="' + escape(url) + '" data-photo="' + i + '"><img ' +
         (i === 0 ? 'fetchpriority="high"' : 'loading="lazy"') +
@@ -44,7 +69,7 @@ header,main,footer{width:min(1240px,calc(100% - 48px));margin:auto}
 .brand{display:grid;line-height:1.25}.brand small,.muted{color:#526275}
 a{color:#164677}button,.cta{font:inherit;font-weight:700;border:1px solid transparent;border-radius:8px;background:#163d66;color:#fff;padding:10px 16px;cursor:pointer;text-decoration:none;display:inline-block}
 .secondary{background:#fff;color:#163d66;border-color:#b9c7d7}
-h1,h2,p{margin:0}h1{font-size:clamp(1.75rem,4vw,3rem);line-height:1.1;letter-spacing:-.035em}
+h1,h2,h3,p{margin:0}h3{margin:16px 0 8px;font-size:1rem}h1{font-size:clamp(1.75rem,4vw,3rem);line-height:1.1;letter-spacing:-.035em}
 h2{font-size:clamp(1.25rem,3vw,1.65rem);line-height:1.2;letter-spacing:-.02em;margin-bottom:14px}
 p+p{margin-top:12px}
 .summary{padding:26px 0 19px;display:flex;align-items:end;justify-content:space-between;gap:18px}
@@ -63,6 +88,9 @@ p+p{margin-top:12px}
 .facts strong,.features strong{display:block;color:#14283f}.facts strong{font-size:1.3rem}
 .facts span,.features span{font-size:.875rem;color:#526275}
 .columns{display:grid;grid-template-columns:minmax(0,1.8fr) minmax(285px,1fr);gap:34px;align-items:start}
+.property-specs{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,205px),1fr));gap:0 18px;margin:0}
+.property-specs div{border-bottom:1px solid #dce5ef;padding:9px 0;overflow-wrap:anywhere}
+.property-specs dt{color:#4a5c70;font-size:.82rem}.property-specs dd{margin:0;font-weight:650}
 .content section{margin-bottom:30px}.remarks{white-space:pre-line}.contact{background:#f7f9fc;border:1px solid #dae3ef;padding:20px;border-radius:14px}
 .agent{display:flex;align-items:center;gap:12px;margin-bottom:14px}.agent img{width:58px;height:58px;border-radius:50%;object-fit:cover}
 label{display:block;margin:0 0 10px;font-weight:650;font-size:.9rem}
@@ -83,12 +111,13 @@ ${preview ? '' : '<button id="share" class="secondary" type="button">Copy link</
 <div class="price">${listing.ListPrice != null ? '$'+number(listing.ListPrice) : ''}</div></div>
 ${images.length ? '<div class="mosaic-wrap"><div class="mosaic" data-count="'+Math.min(5,images.length)+'">'+photoLinks.slice(0,5).join('')+'</div><button type="button" class="secondary photo-action" id="photos">See all '+images.length+' '+(images.length===1?'photo':'photos')+'</button></div>' : ''}
 <nav class="property-nav" aria-label="Property sections"><a href="#overview">Overview</a><a href="#features">Property details</a>
-${map ? '<a href="#location">Location</a>' : ''}<a href="#inquiry">Contact agent</a></nav>
+${map ? '<a href="#location">Location</a>' : ''}${tour ? '<a href="'+escape(tour)+'" target="_blank" rel="noopener noreferrer">Virtual tour ↗</a>' : ''}<a href="#listing-info">MLS information</a><a href="#inquiry">Contact agent</a></nav>
 <div class="columns"><div class="content"><section id="overview"><h2>Overview</h2>
 ${facts.length ? '<div class="facts">'+facts.map(([v,l])=>'<div><strong>'+escape(l==='Year built'?v:number(v))+'</strong><span>'+l+'</span></div>').join('')+'</div>' : ''}
 ${listing.PublicRemarks ? '<p class="remarks">'+escape(listing.PublicRemarks)+'</p>' : ''}</section>
-<section id="features"><h2>Property details</h2><div class="features">${features.map(([value,label])=>'<div><strong>'+escape(value)+'</strong><span>'+label+'</span></div>').join('')}</div></section>
+<section id="features"><h2>Property details</h2>${factsList(features)}${extraSections}</section>
 ${map ? '<section id="location"><h2>Location</h2><p>'+escape(address)+'</p><a href="'+escape(map)+'" target="_blank" rel="noopener noreferrer">Open in Google Maps</a></section>' : ''}
+<section id="listing-info"><h2>MLS information</h2>${factsList(listingFacts)}</section>
 </div><section class="contact" id="inquiry"><h2>Ask about this property</h2>
 <div class="agent">${agentPhoto ? '<img src="'+escape(agentPhoto)+'" alt="">' : ''}<div><strong>${escape(agent)}</strong><div class="muted">${escape(brokerage)}</div></div></div>
 ${preview ? '<p>The inquiry form is available once you publish.</p>' : `<form id="lead">
@@ -136,7 +165,7 @@ gallery.onkeydown=e=>{
 };
 </script>
 ${preview ? '' : `<script nonce="${nonce}">
-const endpoint = location.pathname;
+const endpoint = location.pathname.replace(/\\/$/, '');
 function post(action, data) {
  return fetch(endpoint+'/'+action,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data||{})});
 }
@@ -146,7 +175,7 @@ try { countView = !sessionStorage.getItem(viewed); } catch {}
 if(countView) post('view').then(r=>{if(r.ok) sessionStorage.setItem(viewed,'1');}).catch(()=>{});
 document.getElementById('share').onclick = async e => {
  try {
-  await navigator.clipboard.writeText(location.origin+endpoint);
+  await navigator.clipboard.writeText(location.origin+(endpoint || '/'));
   e.target.textContent='Link copied';
   post('share').catch(()=>{});
  } catch { e.target.textContent='Copy from the address bar'; }

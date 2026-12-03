@@ -1,3 +1,4 @@
+import { renderPropertyDomainWorker } from './property-domain.js';
 import { buildTenantListingScope, isListingIdxEligible, applyListingDisplayControls } from './idx-query.js';
 import { isAccountEntitled } from './entitlement.js';
 
@@ -31,6 +32,18 @@ async function listingFor(db, site, key) {
     const listing = await db.prepare(`SELECT * FROM sneak_listings WHERE ListingKey=? AND ${scope.clause}`)
         .bind(key, ...scope.binds).first();
     return isListingIdxEligible(listing) && listing.StandardStatus ? applyListingDisplayControls(listing) : null;
+}
+
+async function renderWithDetails(db, renderPage, {site,listing,preview}) {
+    let details = {};
+    try {
+        const row = await db.prepare(`SELECT details_json FROM sneak_listing_public_details
+            WHERE listing_key=? AND refreshed_at>=datetime('now','-2 days')`).bind(listing.ListingKey).first();
+        details = row ? JSON.parse(row.details_json) : {};
+    } catch {
+        // Core listing facts remain available before enrichment or during a partial rollout.
+    }
+    return renderPage({site,listing,preview,details});
 }
 
 export function pagePath(site, slug) {
@@ -68,7 +81,19 @@ export async function listingPagesApi(req, env, member, renderPage) {
         const page = await db.prepare('SELECT * FROM sneak_listing_pages WHERE id=? AND site_id=?')
             .bind(url.searchParams.get('preview'), site.id).first();
         const listing = page && await listingFor(db, site, page.listing_key);
-        return listing ? renderPage({site, listing, preview:true}) : unavailable();
+        return listing ? renderWithDetails(db,renderPage,{site,listing,preview:true}) : unavailable();
+    }
+
+    if (req.method === 'GET' && url.searchParams.has('domain-worker')) {
+        const page = await db.prepare('SELECT * FROM sneak_listing_pages WHERE id=? AND site_id=? AND published=1')
+            .bind(url.searchParams.get('domain-worker'),site.id).first();
+        if (!page || !await listingFor(db,site,page.listing_key)) return unavailable();
+        const pageUrl = new URL(pagePath(site.site_key,page.slug),base).href;
+        return new Response(renderPropertyDomainWorker(pageUrl),{headers:{
+            'Content-Type':'text/plain; charset=utf-8',
+            'Content-Disposition':'attachment; filename="property-domain-worker.js"',
+            'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'
+        }});
     }
 
     if (req.method === 'GET') {
@@ -135,7 +160,10 @@ export async function publicListingPage(req, env, ctx, match, renderPage, submit
         .bind(site.id,slug).first();
     const listing = page && await listingFor(env.DB,site,page.listing_key);
     if (!listing) return unavailable();
-    if (!action && req.method === 'GET') return renderPage({site,listing});
+    if (!action && (req.method === 'GET' || req.method === 'HEAD')) {
+        const pageResponse = await renderWithDetails(env.DB,renderPage,{site,listing});
+        return req.method === 'HEAD' ? new Response(null,{headers:pageResponse.headers}) : pageResponse;
+    }
     const url = new URL(req.url);
     if (req.method !== 'POST' || req.headers.get('Origin') !== url.origin) return response({message:'Request rejected.'},403);
     if (action === 'inquiry') {

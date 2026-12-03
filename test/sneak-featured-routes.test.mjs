@@ -195,7 +195,7 @@ test('FEATURED & ROUTE FILTERING SUITE', async (t) => {
         assert.ok(searchHtml.includes('body.has-recently-viewed .main-container'), 'search/index.html must have increased height rule for active recently viewed');
         assert.ok(searchHtml.includes('updateAdaptiveEmbedHeight'), 'search/index.html must include updateAdaptiveEmbedHeight()');
         assert.ok(searchHtml.includes("type: 'SNEAK_RESIZE'"), 'search/index.html must post SNEAK_RESIZE message');
-        assert.ok(searchHtml.includes('baseH + 185'), 'search/index.html must add extra height when recently viewed is active');
+        assert.ok(searchHtml.includes('+ recentHeight'), 'search/index.html must add extra height when recently viewed is active');
 
         // Verify embed.js desktop default height and adaptive resizing
         const embedJs = fs.readFileSync(path.join(rootDir, 'sneak-idx/embed.js'), 'utf8');

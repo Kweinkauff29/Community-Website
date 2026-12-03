@@ -174,7 +174,9 @@ export const listingPagesScript = `
    if(page.published && page.eligible) {
     const domain=element('details');
     domain.append(element('summary','Use your own domain'),
-     element('p','Register a domain with your preferred registrar. In its URL forwarding settings, choose HTTPS URL forwarding and paste the destination below. Test your domain after the registrar applies the change.'));
+     element('p','To keep your property domain in the address bar, add a domain you own to Cloudflare. Create a Worker, replace its code with the download below, deploy it, then add your property domain under the Worker’s Settings → Domains & Routes.'),
+     link('Download domain Worker',endpoint+'?'+new URLSearchParams({site:site.value,'domain-worker':page.id})),
+     element('p','For a simpler setup, use HTTPS forwarding at your registrar. Visitors will land on the hosted page URL below.'));
     const address=element('input',null,'lp-dns');
     address.value=page.url; address.readOnly=true; address.setAttribute('aria-label','Forwarding destination');
     const copy=element('button','Copy destination','btn btn-secondary');

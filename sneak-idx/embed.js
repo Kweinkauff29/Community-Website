@@ -114,7 +114,9 @@
     }
 
     widgetType = widgetType || 'search';
-    let isFixedHeight = currentScript.getAttribute('data-fixed-height') === 'true';
+    const heightMode = currentScript.getAttribute('data-height-mode') || containerEl?.getAttribute('data-height-mode') || 'auto';
+    let isFixedHeight = heightMode === 'fixed' || currentScript.getAttribute('data-fixed-height') === 'true' ||
+        containerEl?.getAttribute('data-fixed-height') === 'true';
 
     if (!siteKey) {
         console.error('[SNEAK IDX] Missing required "data-site" attribute on embed script or container.');
@@ -354,7 +356,7 @@
 
         // Construct iframe URL with signed session token and deterministic build version
         const separator = widgetPath.includes('?') ? '&' : '?';
-        const buildVersion = '2026.09.25.3';
+        const buildVersion = '2026.12.03.1';
         let iframeUrl = `${baseUrl}${widgetPath}${separator}site=${encodeURIComponent(siteKey)}&session=${encodeURIComponent(data.session)}&embed=true&v=${encodeURIComponent(buildVersion)}`;
         if (data.hostPageUrl) {
             iframeUrl += `&host_page=${encodeURIComponent(data.hostPageUrl)}`;
@@ -504,51 +506,68 @@
         } else container.appendChild(iframe);
         mountContainer(container);
 
-        // Parent window resize listener for non-fixed responsive embed mode
-        if (!isFixedHeight && !isQuickSearch && !isShowcase) {
-            let resizeDebounceTimer = null;
-            window.addEventListener('resize', function () {
-                if (resizeDebounceTimer) clearTimeout(resizeDebounceTimer);
-                resizeDebounceTimer = setTimeout(function () {
-                    const w = window.innerWidth || 1440;
-                    const h = window.innerHeight || 900;
-                    const nextH = getRecommendedSearchHeight(w, h);
-                    iframe.style.height = `${nextH}px`;
-                }, 150);
-            });
+        // A sized host slot owns the height in fill mode. Content owns it in auto mode.
+        const fillsSlot = heightMode === 'fill' && !!containerEl && !isQuickSearch && !isFixedHeight;
+        if (fillsSlot) {
+            container.style.height = '100%';
+            iframe.style.height = '100%';
+            iframe.style.minHeight = '0';
+            return;
         }
+        if (isFixedHeight) return;
 
-        // Optional Secured postMessage listener for adaptive resizing
-        let lastResizeHeight = 0;
-        window.addEventListener('message', function (e) {
-            if (!e.data || e.data.type !== 'SNEAK_RESIZE') return;
-            if (e.origin !== new URL(baseUrl).origin) return;
-            if (isFixedHeight) return;
-            if (e.source && e.source !== iframe.contentWindow) return;
-            if (e.data.siteKey && e.data.siteKey !== siteKey && e.data.siteKey !== 'ursulaweinkauff-com') return;
-
-            const newHeight = Number(e.data.height);
+        const frameOrigin = new URL(iframeUrl).origin;
+        let reportedHeight = null;
+        let lastAppliedHeight = 0;
+        function applyHeight() {
+            if (!container.isConnected || isQuickSearch) return;
+            const fallback = customHeight && /^\d+px$/.test(customHeight)
+                ? Number.parseInt(customHeight, 10)
+                : getRecommendedSearchHeight(container.clientWidth || window.innerWidth, window.innerHeight);
+            const target = isShowcase ? (reportedHeight ?? fallback) : Math.max(fallback, reportedHeight ?? 0);
+            if (Math.abs(target - lastAppliedHeight) <= 2) return;
+            lastAppliedHeight = target;
+            iframe.style.height = target + 'px';
+        }
+        const resizeObserver = !isQuickSearch && typeof ResizeObserver === 'function'
+            ? new ResizeObserver(applyHeight) : null;
+        resizeObserver?.observe(container);
+        function handleMessage(e) {
+            if (!e.data || e.data.type !== 'SNEAK_RESIZE' || e.origin !== frameOrigin ||
+                e.source !== iframe.contentWindow || e.data.siteKey !== siteKey) return;
+            const newHeight = Math.ceil(Number(e.data.height));
             if (!Number.isFinite(newHeight) || newHeight < 140 || newHeight > 3500) return;
-
-            // Debounce small jitter <= 3px
-            if (!isQuickSearch && Math.abs(newHeight - lastResizeHeight) <= 3) return;
-            lastResizeHeight = newHeight;
-
             if (isQuickSearch) {
-                const baseH = Number(e.data.baseHeight) || newHeight;
+                const base = Number(e.data.baseHeight);
+                const baseH = Number.isFinite(base) && base >= 140 && base <= newHeight ? base : newHeight;
                 container.style.height = `${baseH}px`;
                 container.style.zIndex = e.data.isOverlay ? '1000' : '';
                 iframe.style.position = 'absolute';
                 iframe.style.top = '0';
                 iframe.style.left = '0';
-                iframe.style.height = `${newHeight}px`;
-                return;
+                iframe.style.height = newHeight + 'px';
+            } else {
+                reportedHeight = newHeight;
+                applyHeight();
             }
-            iframe.style.height = `${newHeight}px`;
-            if (container) {
-                container.style.height = `${newHeight}px`;
-            }
+        }
+        window.addEventListener('resize', applyHeight);
+        window.addEventListener('message', handleMessage);
+        // Site builders and React can replace embeds after navigation.
+        const removalObserver = new MutationObserver(() => {
+            if (container.isConnected) return;
+            resizeObserver?.disconnect();
+            removalObserver.disconnect();
+            window.removeEventListener('resize', applyHeight);
+            window.removeEventListener('message', handleMessage);
         });
+        removalObserver.observe(container.parentNode || document.body, {childList:true});
+        function requestFrameSize() {
+            iframe.contentWindow?.postMessage({type:'SNEAK_MEASURE',siteKey},frameOrigin);
+        }
+        iframe.addEventListener('load', requestFrameSize);
+        requestFrameSize();
+        applyHeight();
 
     })
     .catch(function (err) {

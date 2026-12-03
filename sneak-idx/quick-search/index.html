@@ -696,6 +696,9 @@
       }
 
       window.addEventListener('resize', reportHeight);
+      window.addEventListener('message', event => {
+        if (event.source === window.parent && event.data?.type === 'SNEAK_MEASURE' && event.data.siteKey === SITE_KEY) reportHeight();
+      });
       setTimeout(reportHeight, 60);
       new ResizeObserver(reportHeight).observe(containerEl);
       document.fonts.ready.then(reportHeight);
