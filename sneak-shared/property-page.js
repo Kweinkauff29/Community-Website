@@ -13,6 +13,21 @@ export function renderPropertyPage({site, listing, preview = false}) {
         [listing.BathroomsFull != null ? listing.BathroomsFull + (listing.BathroomsHalf || 0)/2 : listing.BathroomsTotalInteger,'Bathrooms'],
         [listing.LivingArea,'Sq ft'],[listing.LotSizeAcres,'Acres'],[listing.YearBuilt,'Year built']
     ].filter(([value]) => value != null && value > 0);
+    const agent = listing.ListAgentFullName || site.display_name || brokerage;
+    const agentMatches = site.agent_mls_id && site.agent_mls_id === listing.ListAgentMlsId;
+    const agentPhoto = agentMatches && /^https:\/\//i.test(site.agent_photo_url || '') ? site.agent_photo_url : '';
+    const features = [
+        [listing.SubdivisionName, 'Community'], [listing.PropertySubType || listing.PropertyType, 'Property type'],
+        [listing.GarageSpaces > 0 ? number(listing.GarageSpaces) : '', 'Garage spaces'],
+        [listing.PoolPrivateYN === 1 ? 'Yes' : '', 'Private pool'],
+        [listing.WaterfrontYN === 1 ? 'Yes' : '', 'Waterfront'],
+        [listing.ListingId, 'MLS number']
+    ].filter(([value]) => value);
+    const photoLinks = images.map((url,i) =>
+        '<a href="' + escape(url) + '" data-photo="' + i + '"><img ' +
+        (i === 0 ? 'fetchpriority="high"' : 'loading="lazy"') +
+        ' src="' + escape(url) + '" alt="Property photo ' + (i + 1) + '"></a>'
+    );
     const nonce = crypto.randomUUID();
     const address = listing.InternetAddressDisplayYN === 1 && listing.UnparsedAddress ? title+', '+local : local;
     const map = address ? 'https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(address) : '';
@@ -22,22 +37,60 @@ export function renderPropertyPage({site, listing, preview = false}) {
 <meta property="og:title" content="${escape(title)}">${images.length ? '<meta property="og:image" content="'+escape(images[0])+'">' : ''}
 ${preview ? '<meta name="robots" content="noindex">' : ''}
 <style nonce="${nonce}">
-*{box-sizing:border-box}html{scroll-behavior:smooth}body{margin:0;background:#f7f5ef;color:#172e31;font:16px/1.55 system-ui,sans-serif}header,main,footer{width:min(1180px,calc(100% - 40px));margin:auto}header{padding:20px 0;display:flex;align-items:center;justify-content:space-between;gap:16px}header strong{max-width:65%}a{color:#16595a}button,.cta{font:inherit;font-weight:650;border:0;border-radius:8px;background:#16494a;color:white;padding:10px 16px;cursor:pointer;text-decoration:none;display:inline-block}header button{background:transparent;color:#16494a;border:1px solid #16494a}h1,h2{font-family:Georgia,serif;font-weight:500;line-height:1.1}h1{font-size:clamp(2.3rem,6vw,5rem);margin:.15em 0}h2{font-size:2rem;margin:0 0 14px}p{margin:.5em 0 1em}.hero{width:100%;display:block;max-height:62vh;aspect-ratio:2/1;object-fit:cover;border-radius:16px}.summary{padding:28px 0;display:flex;align-items:end;justify-content:space-between;gap:18px}.price{font-size:clamp(1.4rem,3vw,2.25rem);white-space:nowrap}.status{font-size:.8rem;font-weight:750;text-transform:uppercase;letter-spacing:.10em}.facts{display:flex;gap:16px 34px;flex-wrap:wrap;background:#e5ede6;padding:20px;border-radius:12px;margin-bottom:32px}.facts strong{display:block;font-size:1.25rem}.columns{display:grid;grid-template-columns:1.4fr 1fr;gap:40px}.remarks{white-space:pre-line}.gallery{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-bottom:34px}.gallery img{width:100%;aspect-ratio:4/3;object-fit:cover;border-radius:8px;display:block}form{background:#fff;border:1px solid #d7ded7;border-radius:12px;padding:22px}label{display:block;margin:0 0 10px;font-weight:600}input,textarea{display:block;width:100%;padding:10px;border:1px solid #829490;border-radius:6px;font:inherit}footer{border-top:1px solid #b8c2b9;padding:20px 0;margin-top:36px;font-size:.875rem}.preview{background:#f2dfb6;padding:8px;text-align:center}.hidden{display:none}@media(max-width:680px){.columns{grid-template-columns:1fr;gap:20px}.summary{display:block}.price{margin-top:12px}.gallery{grid-template-columns:1fr 1fr}}
+*{box-sizing:border-box}html{scroll-behavior:smooth}
+body{margin:0;background:#fff;color:#182638;font:16px/1.6 system-ui,sans-serif}
+header,main,footer{width:min(1240px,calc(100% - 48px));margin:auto}
+.site-bar{border-bottom:1px solid #e0e6ef}header{min-height:66px;display:flex;align-items:center;justify-content:space-between;gap:16px}
+.brand{display:grid;line-height:1.25}.brand small,.muted{color:#526275}
+a{color:#164677}button,.cta{font:inherit;font-weight:700;border:1px solid transparent;border-radius:8px;background:#163d66;color:#fff;padding:10px 16px;cursor:pointer;text-decoration:none;display:inline-block}
+.secondary{background:#fff;color:#163d66;border-color:#b9c7d7}
+h1,h2,p{margin:0}h1{font-size:clamp(1.75rem,4vw,3rem);line-height:1.1;letter-spacing:-.035em}
+h2{font-size:clamp(1.25rem,3vw,1.65rem);line-height:1.2;letter-spacing:-.02em;margin-bottom:14px}
+p+p{margin-top:12px}
+.summary{padding:26px 0 19px;display:flex;align-items:end;justify-content:space-between;gap:18px}
+.price{font-size:clamp(1.65rem,3vw,2.6rem);font-weight:800;white-space:nowrap;letter-spacing:-.045em}
+.status{display:inline-block;border-radius:30px;background:#e8f3ec;color:#215744;font-size:.79rem;font-weight:750;padding:2px 10px;margin-bottom:7px}
+.mosaic-wrap{position:relative}
+.mosaic{height:clamp(310px,42vw,490px);display:grid;grid-template-columns:2fr 1fr 1fr;grid-template-rows:1fr 1fr;gap:5px;overflow:hidden;border-radius:14px}
+.mosaic a{display:block;min-height:0}.mosaic a:first-child{grid-row:span 2}
+.mosaic[data-count="1"]{grid-template-columns:1fr}.mosaic[data-count="2"],.mosaic[data-count="3"]{grid-template-columns:2fr 1fr}
+.mosaic[data-count="2"] a:last-child{grid-row:span 2}.mosaic[data-count="4"] a:last-child{grid-column:span 2}
+.mosaic img{display:block;width:100%;height:100%;object-fit:cover}
+.photo-action{position:absolute;bottom:14px;right:14px;box-shadow:0 2px 8px #172b4933}
+.property-nav{display:flex;gap:20px;flex-wrap:wrap;border-bottom:1px solid #e0e6ef;padding:13px 0;margin:0 0 24px}
+.property-nav a{text-decoration:none;font-weight:650}.property-nav a:hover{text-decoration:underline}
+.facts,.features{display:grid;grid-template-columns:repeat(auto-fit,minmax(100px,1fr));gap:12px;background:#f2f6fb;padding:16px;border-radius:12px;margin:0 0 26px}
+.facts strong,.features strong{display:block;color:#14283f}.facts strong{font-size:1.3rem}
+.facts span,.features span{font-size:.875rem;color:#526275}
+.columns{display:grid;grid-template-columns:minmax(0,1.8fr) minmax(285px,1fr);gap:34px;align-items:start}
+.content section{margin-bottom:30px}.remarks{white-space:pre-line}.contact{background:#f7f9fc;border:1px solid #dae3ef;padding:20px;border-radius:14px}
+.agent{display:flex;align-items:center;gap:12px;margin-bottom:14px}.agent img{width:58px;height:58px;border-radius:50%;object-fit:cover}
+label{display:block;margin:0 0 10px;font-weight:650;font-size:.9rem}
+input,textarea{display:block;width:100%;padding:8px 10px;border:1px solid #a9b8ca;border-radius:6px;font:inherit;background:#fff}
+form button{width:100%}#result:not(:empty){margin-top:8px}
+footer{border-top:1px solid #dce5ef;padding:20px 0;margin-top:25px;font-size:.875rem;color:#43556a}
+.preview{background:#f2dfb6;padding:8px;text-align:center}.hidden,[hidden]{display:none!important}
+dialog{width:min(1050px,94vw);max-height:90vh;background:#102136;color:white;border:0;border-radius:14px;padding:14px}
+dialog::backdrop{background:#091524cc}.photo-toolbar{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:10px}
+dialog img{display:block;width:100%;height:min(65vh,690px);object-fit:contain}.photo-controls{display:flex;gap:8px;justify-content:center;margin-top:10px}
+@media(max-width:720px){header,main,footer{width:calc(100% - 28px)}.columns{grid-template-columns:1fr;gap:12px}.summary{display:block;padding-top:18px}.price{margin-top:6px}.mosaic,.mosaic[data-count]{height:clamp(225px,60vw,360px);display:block}.mosaic a{height:100%}.mosaic a:not(:first-child){display:none}.property-nav{gap:12px}.facts{margin-bottom:16px}}
 </style></head><body>
 ${preview ? '<div class="preview">Private preview</div>' : ''}
-<header><strong>${escape(site.display_name || brokerage)}</strong>${preview ? '' : '<button id="share">Copy link</button>'}</header>
-<main>${images.length ? '<img class="hero" src="'+escape(images[0])+'" alt="Featured property photo">' : ''}
-<div class="summary"><div><div class="status">${escape(listing.StandardStatus)} · ${escape(listing.PropertySubType || listing.PropertyType || 'Property')}</div>
-<h1>${escape(title)}</h1><div>${escape(local)}</div></div>
-<div><div class="price">${listing.ListPrice != null ? '$'+number(listing.ListPrice) : ''}</div>${preview ? '' : '<a class="cta" href="#inquiry">Ask about this property</a>'}</div></div>
-${facts.length ? '<div class="facts">'+facts.map(([v,l])=>'<div><strong>'+escape(l==='Year built'?v:number(v))+'</strong>'+l+'</div>').join('')+'</div>' : ''}
-<div class="columns"><section><h2>About the property</h2>
-${listing.PublicRemarks ? '<p class="remarks">'+escape(listing.PublicRemarks)+'</p>' : ''}
-<p>MLS #${escape(listing.ListingId)}${listing.SubdivisionName ? ' · '+escape(listing.SubdivisionName) : ''}</p>
-${map ? '<p><a href="'+escape(map)+'" target="_blank" rel="noopener noreferrer">View location on map</a></p>' : ''}
-${images.length>1 ? '<h2>Photo gallery</h2><div class="gallery">'+images.map((url,i)=>'<a href="'+escape(url)+'" target="_blank" rel="noopener noreferrer"><img loading="lazy" src="'+escape(url)+'" alt="Property photo '+(i+1)+'"></a>').join('')+'</div>' : ''}
-</section><section id="inquiry"><h2>Get in touch</h2>
-<p>${escape(listing.ListAgentFullName || site.display_name || brokerage)}<br>${escape(brokerage)}</p>
+<div class="site-bar"><header><div class="brand"><strong>${escape(site.display_name || agent)}</strong><small>${escape(brokerage)}</small></div>
+${preview ? '' : '<button id="share" class="secondary" type="button">Copy link</button>'}</header></div>
+<main><div class="summary"><div><div class="status">${escape(listing.StandardStatus)}</div>
+<h1>${escape(title)}</h1><div class="muted">${escape(local)}</div></div>
+<div class="price">${listing.ListPrice != null ? '$'+number(listing.ListPrice) : ''}</div></div>
+${images.length ? '<div class="mosaic-wrap"><div class="mosaic" data-count="'+Math.min(5,images.length)+'">'+photoLinks.slice(0,5).join('')+'</div><button type="button" class="secondary photo-action" id="photos">See all '+images.length+' '+(images.length===1?'photo':'photos')+'</button></div>' : ''}
+<nav class="property-nav" aria-label="Property sections"><a href="#overview">Overview</a><a href="#features">Property details</a>
+${map ? '<a href="#location">Location</a>' : ''}<a href="#inquiry">Contact agent</a></nav>
+<div class="columns"><div class="content"><section id="overview"><h2>Overview</h2>
+${facts.length ? '<div class="facts">'+facts.map(([v,l])=>'<div><strong>'+escape(l==='Year built'?v:number(v))+'</strong><span>'+l+'</span></div>').join('')+'</div>' : ''}
+${listing.PublicRemarks ? '<p class="remarks">'+escape(listing.PublicRemarks)+'</p>' : ''}</section>
+<section id="features"><h2>Property details</h2><div class="features">${features.map(([value,label])=>'<div><strong>'+escape(value)+'</strong><span>'+label+'</span></div>').join('')}</div></section>
+${map ? '<section id="location"><h2>Location</h2><p>'+escape(address)+'</p><a href="'+escape(map)+'" target="_blank" rel="noopener noreferrer">Open in Google Maps</a></section>' : ''}
+</div><section class="contact" id="inquiry"><h2>Ask about this property</h2>
+<div class="agent">${agentPhoto ? '<img src="'+escape(agentPhoto)+'" alt="">' : ''}<div><strong>${escape(agent)}</strong><div class="muted">${escape(brokerage)}</div></div></div>
 ${preview ? '<p>The inquiry form is available once you publish.</p>' : `<form id="lead">
 <label>Name<input name="name" autocomplete="name" maxlength="100" required></label>
 <label>Email<input name="email" type="email" autocomplete="email" maxlength="150" required></label>
@@ -47,6 +100,41 @@ ${preview ? '<p>The inquiry form is available once you publish.</p>' : `<form id
 <button type="submit">Send inquiry</button><p id="result" role="status"></p></form>`}
 </section></div></main>
 <footer>Listing courtesy of ${escape(brokerage)} · ${escape(listing.OriginatingSystemName || 'MLS')} · Information deemed reliable and subject to change.</footer>
+<dialog id="gallery" aria-label="Property photo gallery">
+ <div class="photo-toolbar"><span id="photo-count" aria-live="polite"></span><button id="photo-close" type="button">Close</button></div>
+ <img id="gallery-image" alt="">
+ <div class="photo-controls"><button id="photo-prev" type="button">Previous</button><button id="photo-next" type="button">Next</button></div>
+</dialog>
+<script nonce="${nonce}">
+const imageUrls = ${JSON.stringify(images).replaceAll('<', '\\u003c')};
+const gallery = document.getElementById('gallery');
+let photoIndex = 0, photoTrigger;
+function showPhoto(index) {
+ photoIndex = (index + imageUrls.length) % imageUrls.length;
+ const image = document.getElementById('gallery-image');
+ image.src = imageUrls[photoIndex];
+ image.alt = 'Property photo ' + (photoIndex+1);
+ document.getElementById('photo-count').textContent = (photoIndex+1) + ' of ' + imageUrls.length;
+}
+function openGallery(index, trigger) {
+ photoTrigger = trigger;
+ showPhoto(index);
+ gallery.showModal();
+}
+document.getElementById('photos')?.addEventListener('click', e=>openGallery(0,e.currentTarget));
+document.querySelectorAll('[data-photo]').forEach(a=>a.addEventListener('click',e=>{
+ e.preventDefault();
+ openGallery(Number(a.dataset.photo),a);
+}));
+document.getElementById('photo-close').onclick=()=>gallery.close();
+gallery.onclose=()=>photoTrigger?.focus();
+document.getElementById('photo-prev').onclick=()=>showPhoto(photoIndex-1);
+document.getElementById('photo-next').onclick=()=>showPhoto(photoIndex+1);
+gallery.onkeydown=e=>{
+ if(e.key==='ArrowRight') showPhoto(photoIndex+1);
+ if(e.key==='ArrowLeft') showPhoto(photoIndex-1);
+};
+</script>
 ${preview ? '' : `<script nonce="${nonce}">
 const endpoint = location.pathname;
 function post(action, data) {

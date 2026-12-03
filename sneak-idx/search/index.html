@@ -1681,6 +1681,13 @@
       text-align: left;
     }
 
+    .published-listing-link {
+      color: var(--primary); font-weight: 700; font-size: .83rem; padding: 7px 10px;
+      border: 1px solid var(--border); border-radius: 7px; text-decoration: none;
+      display: inline-flex; align-self: flex-start; margin-top: 5px;
+    }
+    .published-listing-link:hover { background: var(--bg); text-decoration: underline; }
+    .published-listing-link[hidden] { display: none; }
     .card-content {
       padding: 12px 14px;
       display: flex;
@@ -3552,6 +3559,7 @@
           <button class="detail-list-btn" id="detailAddToListBtn" type="button"><i class="fas fa-list"></i> Add to List</button>
           <button class="detail-share-btn" id="detailShareBtn" type="button"><i class="fas fa-share-alt"></i> Share</button>
         </div>
+        <a class="published-listing-link" id="detailPublishedPage" target="_blank" rel="noopener" hidden>Open property website ↗</a>
         <div class="detail-sections">
           <section class="detail-section" id="detailOverviewSection">
             <h3>Property Overview</h3>
@@ -3962,6 +3970,7 @@
 
     // Filter & UI State
     let tenantConfig = null;
+    const publishedPagePaths = new Map();
     let map, markers = [], markerCluster;
     let allListings = [];
     let currentPage = 1;
@@ -5006,6 +5015,11 @@
         });
         if (res.ok) {
           tenantConfig = await res.json();
+          publishedPagePaths.clear();
+          for (const entry of tenantConfig.publishedPages || []) {
+            if (typeof entry.path !== 'string' || !/^\/property\/[^/?#]+\/[a-z0-9-]+$/.test(entry.path)) continue;
+            publishedPagePaths.set(entry.listingKey, entry.path);
+          }
           applyTenantBranding(tenantConfig);
         }
       } catch (err) {
@@ -5499,6 +5513,19 @@
           </div>
         `;
 
+        const propertyPath = publishedPagePaths.get(item.ListingKey);
+        if (propertyPath) {
+          const link = document.createElement('a');
+          link.className = 'published-listing-link';
+          link.href = propertyPath;
+          link.target = '_blank';
+          link.rel = 'noopener';
+          link.textContent = 'Property website ↗';
+          link.setAttribute('aria-label', 'Open property website for ' + (item.UnparsedAddress || 'this listing'));
+          link.addEventListener('click', event => event.stopPropagation());
+          card.querySelector('.card-content').append(link);
+        }
+
         // Card <-> Marker Highlight Listeners
         card.addEventListener('mouseenter', () => highlightMarker(item.ListingKey, true));
         card.addEventListener('mouseleave', () => highlightMarker(item.ListingKey, false));
@@ -5671,6 +5698,7 @@
     }
 
     function setDetailActionAvailability(available) {
+      if (!available) document.getElementById('detailPublishedPage').hidden = true;
       ['detailCompareBtn', 'detailAddToListBtn', 'detailShareBtn', 'detailContactBtn'].forEach(id => {
         const button = document.getElementById(id);
         if (button) button.disabled = !available;
@@ -5724,6 +5752,11 @@
 
     function renderDetailRecord(item, options = {}) {
       const loading = Boolean(options.loading);
+      const propertyLink = document.getElementById('detailPublishedPage');
+      const propertyPath = !loading && publishedPagePaths.get(item.ListingKey);
+      propertyLink.hidden = !propertyPath;
+      if (propertyPath) propertyLink.href = propertyPath;
+      else propertyLink.removeAttribute('href');
       const listPrice = detailHydration.positiveNumber(item.ListPrice);
       document.getElementById('detailPrice').textContent = listPrice !== null ? fmt.format(listPrice) : 'Price unavailable';
       const safeAddress = item.UnparsedAddress || 'Address Undisclosed';

@@ -22,7 +22,9 @@ export const listingPagesMarkup = `
         <div id="lpTrend" class="lp-trend"></div>
         <details><summary>Daily activity</summary><div id="lpDaily" class="table-responsive"></div></details>
     </div>
-    <div class="panel"><h3>Your pages</h3><div id="lpPages"></div></div>
+    <div class="panel"><h3>Your pages</h3>
+        <p class="lp-note">Published pages appear as a Property website link on matching listing cards in this site's IDX embeds. To add a link anywhere else, copy the page URL into your website editor.</p>
+        <div id="lpPages"></div></div>
 </section>
 <style>
 .idx-start{margin-bottom:22px}
@@ -146,7 +148,22 @@ export const listingPagesScript = `
    const actions=element('div',null,'lp-actions');
    const preview=new URLSearchParams({site:site.value,preview:page.id});
    if(page.eligible) actions.append(link('Preview',endpoint+'?'+preview));
-   if(page.published && page.eligible) actions.append(link('Open live page',page.url));
+   if(page.published && page.eligible) {
+    actions.append(link('Open live page',page.url));
+    const copyLink=element('button','Copy page link','btn btn-secondary');
+    copyLink.onclick=async()=>{
+     try {
+      await navigator.clipboard.writeText(page.url);
+      message.textContent='Page link copied.';
+     } catch {
+      const address=row.querySelector('.lp-dns');
+      address.closest('details').open=true;
+      address.select();
+      message.textContent='Copy the selected page link.';
+     }
+    };
+    actions.append(copyLink);
+   }
    if(data.writable) {
     const button=element('button',page.published?'Unpublish':'Publish','btn btn-primary');
     button.disabled=!page.published && !page.eligible;

@@ -7,7 +7,7 @@ const statuses = "('Active','Active Under Contract','Pending')";
 
 const siteQuery = `SELECT s.*, s.id AS site_id, a.status AS account_status, a.agent_mls_id,
     e.status AS entitlement_status, e.grace_until, e.expires_at,
-    b.display_name, b.brokerage
+    b.display_name, b.brokerage, b.agent_photo_url
     FROM sneak_sites s JOIN sneak_accounts a ON a.id=s.account_id
     LEFT JOIN sneak_account_entitlements e ON e.account_id=a.id
     LEFT JOIN sneak_branding b ON b.site_id=s.id`;
@@ -33,8 +33,19 @@ async function listingFor(db, site, key) {
     return isListingIdxEligible(listing) && listing.StandardStatus ? applyListingDisplayControls(listing) : null;
 }
 
-function pagePath(site, slug) {
+export function pagePath(site, slug) {
     return '/property/' + encodeURIComponent(site) + '/' + slug;
+}
+
+export async function publishedListingLinks(db, site) {
+    const scope = publicationScope({...site, agent_mls_id:site.default_agent_mls_id});
+    if (!scope.valid) return [];
+    const {results} = await db.prepare(`SELECT l.ListingKey, p.slug FROM sneak_listing_pages p
+        JOIN sneak_listings l ON l.ListingKey=p.listing_key
+        WHERE p.site_id=? AND p.published=1 AND l.InternetEntireListingDisplayYN=1
+        AND l.StandardStatus IN ${statuses} AND ${scope.clause}`)
+        .bind(site.site_id,...scope.binds).all();
+    return results.map(({ListingKey,slug})=>({listingKey:ListingKey,path:pagePath(site.site_key,slug)}));
 }
 
 export async function listingPagesApi(req, env, member, renderPage) {

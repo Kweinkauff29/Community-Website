@@ -19,7 +19,7 @@ import {
     buildListingOrderClause
 } from './sneak-shared/idx-query.js';
 import { renderPropertyPage } from './sneak-shared/property-page.js';
-import { publicListingPage } from './sneak-shared/listing-pages.js';
+import { publicListingPage, publishedListingLinks } from './sneak-shared/listing-pages.js';
 import { getListingMediaUrls } from './sneak-shared/listing-media.js';
 export { getListingMediaUrls };
 import { notifyOwner } from './sneak-shared/notify-owner.js';
@@ -833,7 +833,14 @@ async function handleGetConfig(url, site, branding, env, allowedOrigin) {
     );
 
     const captureSettings = await env.DB.prepare('SELECT popup_mode,popup_after_views FROM sneak_contact_settings WHERE site_id=?').bind(site.site_id).first();
+    let publishedPages = [];
+    try {
+        publishedPages = await publishedListingLinks(env.DB, site);
+    } catch (error) {
+        console.warn('Could not load published listing links:', error.message);
+    }
     const configPayload = {
+        publishedPages,
         leadCaptureSettings: captureSettings || {popup_mode:'optional',popup_after_views:3},
         siteKey: site.site_key,
         siteName: site.site_name,
@@ -875,7 +882,7 @@ async function handleGetConfig(url, site, branding, env, allowedOrigin) {
         widgets
     };
 
-    return jsonResponse(configPayload, 200, allowedOrigin, 'public, max-age=300, s-maxage=600');
+    return jsonResponse(configPayload, 200, allowedOrigin, 'private, no-store');
 }
 
 /**
