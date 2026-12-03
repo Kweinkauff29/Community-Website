@@ -5004,7 +5004,7 @@
     };
 
     function onMapMoveEnd() {
-      if (suppressViewportSearch) return;
+      if (suppressViewportSearch || document.body.classList.contains('idx-detail-flow')) return;
       if (spatialState.mode === 'radius' || spatialState.mode === 'polygon') return; // Suspend viewport search when custom spatial mode is active
 
       userHasMovedMap = true;
@@ -5996,6 +5996,7 @@
       if (EXPAND_EMBEDDED_DETAIL) {
         detailReturnFocus = document.activeElement;
         document.body.classList.add('idx-detail-flow');
+        clearTimeout(mapMoveDebounceTimer);
         document.getElementById('detailClose').focus({preventScroll:true});
         updateAdaptiveEmbedHeight();
       }
@@ -7258,11 +7259,18 @@
       if (publicSharedListClose) publicSharedListClose.onclick = () => document.getElementById('publicSharedListModal').classList.remove('open');
       document.addEventListener('keydown', event => { if (event.key === 'Escape') closeCompareModal(); });
 
-      // Invalidate map size on window/viewport resize
+      // An iframe height change is layout activity, not a user panning the map.
+      let mapResizeTimer;
       window.addEventListener('resize', () => {
-        if (map) {
-          setTimeout(() => map.invalidateSize(), 150);
-        }
+        clearTimeout(mapResizeTimer);
+        mapResizeTimer = setTimeout(() => {
+          if (!map || document.body.classList.contains('idx-detail-flow') ||
+              document.body.classList.contains('layout-grid-showcase')) return;
+          const wasSuppressed = suppressViewportSearch;
+          suppressViewportSearch = true;
+          try { map.invalidateSize({pan:false}); }
+          finally { suppressViewportSearch = wasSuppressed; }
+        }, 150);
       });
 
       // Close dropdowns on document click
