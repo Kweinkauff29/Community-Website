@@ -19,6 +19,7 @@ import {
 } from './bridge.js';
 import { transformListingRecord } from './transforms.js';
 import { acquireLock, renewLock, releaseLock, recordSyncRun } from './lock.js';
+import { writeHistorySafely } from './market-history-sync.js';
 
 const ELIGIBLE_STATUSES = new Set(['Active', 'Active Under Contract', 'Pending']);
 const BATCH_CHUNK_SIZE = 100;
@@ -238,6 +239,8 @@ export async function runFullInventoryBootstrap(env, existingLockId = null, init
                     pageStatements.push(createUpsertStatement(env.DB, row));
                 }
             }
+
+            await writeHistorySafely(env, records, null);
 
             // Stream / Bounded Write: batch write this page's statements in chunks of 50
             for (let i = 0; i < pageStatements.length; i += BATCH_CHUNK_SIZE) {
@@ -542,6 +545,9 @@ export async function runListingDeltaFromCursor(env, lockId, startedAt, startTim
                 await env.DB.batch(chunk);
                 d1Operations += chunk.length;
             }
+
+            // Every changed record (sold, expired, ... included) also goes to market history.
+            await writeHistorySafely(env, records, syncLowerBound);
 
             const lockRenewed = await renewLock(env.DB, jobName, lockId, 600);
             if (!lockRenewed) {

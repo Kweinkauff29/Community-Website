@@ -9,12 +9,14 @@
  * - Never prints or logs access tokens or token-bearing nextLinks.
  */
 
+import { HISTORY_SELECT_FIELDS } from '../market-history/history.js';
+
 export const BRIDGE_PROPERTY_ENDPOINT = "https://api.bridgedataoutput.com/api/v2/OData/bsaor/Property";
 export const BRIDGE_OPENHOUSE_ENDPOINT = "https://api.bridgedataoutput.com/api/v2/OData/bsaor/OpenHouse";
 
 export const FINAL_SNEAK_LISTING_FILTER = "OriginatingSystemKey eq 'bsaor' and StateOrProvince eq 'FL' and (StandardStatus eq 'Active' or StandardStatus eq 'Active Under Contract' or StandardStatus eq 'Pending')";
 
-export const SELECT_PARAM = [
+export const SITE_SELECT_FIELDS = [
     "ListingKey",
     "ListingId",
     "ListPrice",
@@ -62,7 +64,10 @@ export const SELECT_PARAM = [
     "GarageSpaces",
     "NewConstructionYN",
     "Zoning"
-].join(",");
+];
+
+// Site fields plus the market-history fields, so one pull feeds both (no extra Bridge calls).
+export const SELECT_PARAM = [...new Set([...SITE_SELECT_FIELDS, ...HISTORY_SELECT_FIELDS])].join(",");
 
 export const DETERMINISTIC_ORDERBY = "ListingKey asc";
 export const MAX_PAGE_SIZE = 200;

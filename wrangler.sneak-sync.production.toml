@@ -17,5 +17,16 @@ database_name = "sneak-idx-production"
 database_id = "9d3c529d-a769-4ab3-9385-d9c8bc5e937d"
 migrations_dir = "migrations"
 
+# Market Insights history (market-history/). Turn on in this order:
+#   1. npx wrangler d1 create mls-history            -> paste its database_id below and uncomment
+#   2. npx wrangler d1 migrations apply mls-history --remote -c wrangler.sneak-sync.production.toml
+#   3. load the backfill (scripts/backfill-market-history.mjs), then deploy this worker
+# With the binding absent, the worker runs exactly as before (every history step is a no-op).
+# [[d1_databases]]
+# binding = "HISTORY"
+# database_name = "mls-history"
+# database_id = "<from step 1>"
+# migrations_dir = "market-history/migrations"
+
 [triggers]
 crons = ["*/15 * * * *", "7 * * * *", "23 7 * * *"]

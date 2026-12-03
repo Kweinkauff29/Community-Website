@@ -15,5 +15,8 @@ Scripts:
 - `scripts/backfill-market-history.mjs`: one-time load since 2017 (about 245 Bridge calls), writes SQL files for `wrangler d1 execute`.
 - `scripts/verify-market-metrics.mjs`: checks `metrics.js` against the reconciliation results.
 
-Not wired into a Worker yet: the sync host (sneak-idx-sync or listingsworker) still has to be chosen.
+Host: `sneak-idx-sync` (see `sneak-sync/market-history-sync.js`). Its 15-minute pull requests the history fields too and
+writes every changed record here; the 7:23 cron flags removed listings, then runs the snapshot and aggregates.
+A failed history write never fails the listing sync: the window is recorded and re-pulled that night.
+Off until the `HISTORY` D1 binding is added (steps in `wrangler.sneak-sync.production.toml`).
 Tests: `node --test test/market-history.test.mjs` (needs the `sqlite3` CLI).

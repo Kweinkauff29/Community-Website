@@ -217,3 +217,69 @@ describe('market-history database', { skip: !hasSqlite && 'sqlite3 not installed
         assert.equal(await takeApiCall(db, 'delta', 2, new Date('2026-12-04T00:30:00Z')), true); // new day
     });
 });
+
+describe('sneak-idx-sync wiring', { skip: !hasSqlite && 'sqlite3 not installed' }, async () => {
+    const { SELECT_PARAM, SITE_SELECT_FIELDS } = await import('../sneak-sync/bridge.js');
+    const { writeHistorySafely, markHistoryRemovedSafely, catchUpHistoryGap, runMarketHistoryNightly } = await import('../sneak-sync/market-history-sync.js');
+
+    test('one $select carries the site fields and the history fields', () => {
+        const sel = SELECT_PARAM.split(',');
+        for (const f of [...SITE_SELECT_FIELDS, ...HISTORY_SELECT_FIELDS]) assert.ok(sel.includes(f), f);
+        assert.equal(new Set(sel).size, sel.length);
+    });
+
+    test('no HISTORY binding: everything is a no-op', async () => {
+        assert.equal(await writeHistorySafely({}, [bridge({})], '2026-12-01T00:00:00Z'), 0);
+        assert.equal(await markHistoryRemovedSafely({}, new Set(['x'])), 0);
+        assert.equal((await runMarketHistoryNightly({})).status, 'skipped');
+    });
+
+    test('a failed history write records a gap instead of failing the sync', async () => {
+        const { db, file } = freshDb();
+        const broken = { prepare: db.prepare, batch: async () => { throw new Error('D1 down'); } };
+        const env = { HISTORY: broken };
+        assert.equal(await writeHistorySafely(env, [bridge({})], '2026-12-03T10:00:00Z'), 0);
+        assert.equal(await writeHistorySafely(env, [bridge({})], '2026-12-03T09:00:00Z'), 0);  // earlier start wins
+        assert.equal(await writeHistorySafely(env, [bridge({})], '2026-12-03T11:00:00Z'), 0);
+        const gap = execFileSync('sqlite3', [file, "SELECT cursor || ' ' || last_result FROM sync_state WHERE job = 'history_gap'"]).toString().trim();
+        assert.equal(gap, '2026-12-03T09:00:00Z pending');
+    });
+
+    test('nightly catch-up re-pulls only the gap window, then clears it', async () => {
+        const { db, file } = freshDb();
+        execFileSync('sqlite3', [file, "INSERT INTO sync_state (job, cursor, last_result) VALUES ('history_gap', '2026-12-03T09:00:00Z', 'pending')"]);
+        const seen = [];
+        const realFetch = globalThis.fetch;
+        globalThis.fetch = async (url) => {
+            seen.push(new URL(url));
+            return new Response(JSON.stringify({ value: [bridge({ ListingKey: 'g1', ModificationTimestamp: '2026-12-03T09:30:00Z' })] }), { status: 200 });
+        };
+        try {
+            const res = await catchUpHistoryGap({ HISTORY: db, BRIDGE_TOKEN: 'test-token' });
+            assert.deepEqual(res, { pages: 1, rows: 1, done: true });
+        } finally {
+            globalThis.fetch = realFetch;
+        }
+        assert.equal(seen.length, 1);
+        const f = seen[0].searchParams.get('$filter');
+        assert.match(f, /ModificationTimestamp ge 2026-12-03T09:00:00Z/);
+        assert.match(f, /PropertyType eq 'Residential'/);
+        const state = execFileSync('sqlite3', [file, "SELECT ifnull(cursor, 'null') || ' ' || last_result FROM sync_state WHERE job = 'history_gap'"]).toString().trim();
+        assert.equal(state, 'null caught_up');
+        assert.equal(execFileSync('sqlite3', [file, 'SELECT ListingKey FROM listing']).toString().trim(), 'g1');
+    });
+
+    test('nightly with a binding and no gap makes no Bridge call', async () => {
+        const { db } = freshDb();
+        const realFetch = globalThis.fetch;
+        let calls = 0;
+        globalThis.fetch = async () => { calls++; throw new Error('should not call Bridge'); };
+        try {
+            const res = await runMarketHistoryNightly({ HISTORY: db }, new Date('2026-12-03T07:30:00Z'));
+            assert.equal(res.status, 'success');
+        } finally {
+            globalThis.fetch = realFetch;
+        }
+        assert.equal(calls, 0);
+    });
+});
