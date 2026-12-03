@@ -1,3 +1,5 @@
+import { listingPagesApi } from '../sneak-shared/listing-pages.js';
+import { renderPropertyPage } from '../sneak-shared/property-page.js';
 /**
  * sneak-member/worker.js
  * 
@@ -164,6 +166,10 @@ export default {
             }
 
             if (path === '/api/member/contacts' && ['GET','PUT'].includes(method)) return contactsApi(env.DB,memberContext.account_id,request,['owner','admin'].includes(memberContext.member_role));
+
+            if (path === '/api/member/listing-pages' && ['GET','POST','PUT'].includes(method)) {
+                return listingPagesApi(request, env, memberContext, renderPropertyPage);
+            }
 
             // Route protected requests
             if (path === '/api/member/overview' && method === 'GET') {

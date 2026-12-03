@@ -1,3 +1,4 @@
+import { listingPagesMarkup, listingPagesScript } from './listing-pages-ui.js';
 import { contactsDashboardScript } from '../sneak-shared/contacts-ui.js';
 /**
  * sneak-member/ui.js
@@ -307,6 +308,10 @@ export function renderMemberUI() {
         .property-grid-body { padding: 10px 12px; flex: 1; }
 
         /* Tabs inside Client Detail Modal */
+        button.nav-item { font-family: inherit; text-align: left; width: 100%; border: 0; background: transparent; }
+        button.nav-item.active { background: var(--accent-glow); }
+        .idx-site-settings summary { display: list-item; }
+        .idx-site-settings button { padding-left: 24px; }
         .subtab-nav { display: flex; gap: 8px; border-bottom: 1px solid var(--border-subtle); margin-bottom: 20px; padding-bottom: 8px; }
         .subtab-btn { background: transparent; border: none; color: var(--text-secondary); padding: 8px 14px; font-weight: 600; font-size: 0.875rem; border-radius: var(--radius-md); cursor: pointer; }
         .subtab-btn.active { background: var(--bg-surface-elevated); color: var(--accent-primary); }
@@ -370,15 +375,19 @@ export function renderMemberUI() {
                 <span style="font-weight: 700; font-size: 0.95rem;">Member Portal</span>
             </div>
             <nav class="sidebar-nav">
-                <div class="nav-item active" onclick="switchTab('overview')">Overview</div>
-                <div class="nav-item" onclick="switchTab('clients')">Clients</div>
-                <div class="nav-item" onclick="switchTab('domains')">Website & Domains</div>
-                <div class="nav-item" onclick="switchTab('branding')">Branding</div>
-                <div class="nav-item" onclick="switchTab('widgets')">Widgets</div>
-                <div class="nav-item" onclick="switchTab('contacts')">Contacts & Email</div>
-                <div class="nav-item" onclick="switchTab('embed')">Embed Code</div>
-                <div class="nav-item" onclick="switchTab('leads')">Leads</div>
-                <div class="nav-item" onclick="switchTab('billing')">Subscription & Billing</div>
+                <button type="button" class="nav-item active" data-tab="overview" onclick="switchTab('overview')">Home</button>
+                <button type="button" class="nav-item" data-tab="listing-pages" onclick="switchTab('listing-pages')">Listing pages &amp; analytics</button>
+                <button type="button" class="nav-item" data-tab="clients" onclick="switchTab('clients')">Clients</button>
+                <button type="button" class="nav-item" data-tab="contacts" onclick="switchTab('contacts')">Contacts & Email</button>
+                <button type="button" class="nav-item" data-tab="leads" onclick="switchTab('leads')">Leads</button>
+                <details class="idx-site-settings">
+                    <summary class="nav-item">Website setup &amp; billing</summary>
+                    <button type="button" class="nav-item" data-tab="domains" onclick="switchTab('domains')">Website & Domains</button>
+                    <button type="button" class="nav-item" data-tab="branding" onclick="switchTab('branding')">Branding</button>
+                    <button type="button" class="nav-item" data-tab="widgets" onclick="switchTab('widgets')">Widgets</button>
+                    <button type="button" class="nav-item" data-tab="embed" onclick="switchTab('embed')">Embed Code</button>
+                    <button type="button" class="nav-item" data-tab="billing" onclick="switchTab('billing')">Subscription & Billing</button>
+                </details>
             </nav>
             <div style="padding: 16px; border-top: 1px solid var(--border-subtle);">
                 <button class="btn btn-secondary" style="width: 100%; justify-content: center;" onclick="logout()">Sign Out</button>
@@ -394,6 +403,15 @@ export function renderMemberUI() {
             <div class="page-content">
                 <!-- Overview Tab -->
                 <div id="tab-overview" class="tab-pane">
+                    <section class="panel idx-start">
+                        <h1>Your IDX workspace</h1>
+                        <p>Publish a listing, follow up with buyers, or add property search to your website.</p>
+                        <div class="idx-launch">
+                            <button class="btn btn-primary" onclick="switchTab('listing-pages')">Listing pages &amp; analytics</button>
+                            <button class="btn btn-secondary" onclick="switchTab('contacts')">Contacts &amp; inquiries</button>
+                            <button class="btn btn-secondary" onclick="switchTab('embed')">Website integrations</button>
+                        </div>
+                    </section>
                     <div class="grid-cards">
                         <div class="stat-card">
                             <div class="stat-label">Registered Clients</div>
@@ -430,6 +448,7 @@ export function renderMemberUI() {
                     </div>
                 </div>
 
+                ${listingPagesMarkup}
                 <!-- Clients Tab (Phase 7.3C2B) -->
                 <div id="tab-clients" class="tab-pane" style="display: none;">
                     <div class="grid-cards">
@@ -1190,9 +1209,16 @@ export function renderMemberUI() {
             document.querySelectorAll('.nav-item').forEach(i => i.classList.remove('active'));
             const targetPane = document.getElementById('tab-' + tabId);
             if (targetPane) targetPane.style.display = 'block';
-            if (event && event.currentTarget) event.currentTarget.classList.add('active');
+            const nav = document.querySelector('.nav-item[data-tab="' + tabId + '"]');
+            if (nav) {
+                nav.classList.add('active');
+                const group = nav.closest('details');
+                if (group) group.open = true;
+            }
 
-            if (tabId === 'contacts') {
+            if (tabId === 'listing-pages') {
+                window.loadListingPages();
+            } else if (tabId === 'contacts') {
                 window.loadIdxContacts();
             } else if (tabId === 'clients') {
                 loadClients(1);
@@ -1614,6 +1640,7 @@ export function renderMemberUI() {
 
         init();
     </script>
+<script>${listingPagesScript}</script>
 </body>
 </html>`;
 }

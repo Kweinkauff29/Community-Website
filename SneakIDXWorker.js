@@ -18,6 +18,10 @@ import {
     buildCommonListingFilters,
     buildListingOrderClause
 } from './sneak-shared/idx-query.js';
+import { renderPropertyPage } from './sneak-shared/property-page.js';
+import { publicListingPage } from './sneak-shared/listing-pages.js';
+import { getListingMediaUrls } from './sneak-shared/listing-media.js';
+export { getListingMediaUrls };
 import { notifyOwner } from './sneak-shared/notify-owner.js';
 import { isAccountEntitled } from './sneak-shared/entitlement.js';
 
@@ -43,6 +47,9 @@ export default {
         const url = new URL(req.url);
         const origin = req.headers.get('Origin') || '';
         const referer = req.headers.get('Referer') || '';
+
+        const property = url.pathname.match(/^\/property\/([^/]+)\/([a-z0-9-]{1,64})(?:\/(view|share|inquiry))?$/);
+        if (property) return publicListingPage(req, env, ctx, property, renderPropertyPage, handleLeadSubmission);
 
         // 1. Handle CORS Preflight Requests
         if (req.method === 'OPTIONS') {
@@ -1241,30 +1248,6 @@ export async function handlePublicSharedList(publicSlug, site, env, allowedOrigi
 /**
  * GET /idx/v1/listing/:listingKey?site=abc123
  */
-export function getListingMediaUrls(listing) {
-    const candidates = [];
-    if (listing?.MediaJSON) {
-        try {
-            const parsed = JSON.parse(listing.MediaJSON);
-            if (Array.isArray(parsed)) {
-                for (const item of parsed) {
-                    candidates.push(typeof item === 'string' ? item : item?.MediaURL);
-                }
-            }
-        } catch {}
-    }
-    if (!candidates.length && listing?.PrimaryPhoto) candidates.push(listing.PrimaryPhoto);
-
-    const seen = new Set();
-    return candidates.filter(url => {
-        if (typeof url !== 'string') return false;
-        const clean = url.trim();
-        if (!clean || seen.has(clean) || !/^(https?:\/\/|\/)/i.test(clean)) return false;
-        seen.add(clean);
-        return true;
-    }).map(url => url.trim());
-}
-
 async function handleListingDetail(listingKey, site, req, env, ctx, allowedOrigin) {
     const scope = buildTenantListingScope(site);
     if (!scope.valid) {
@@ -1505,7 +1488,7 @@ async function handleOpenHouses(url, site, env, allowedOrigin) {
 /**
  * POST /idx/v1/lead
  */
-async function handleLeadSubmission(req, site, env, ctx, allowedOrigin) {
+async function handleLeadSubmission(req, site, env, ctx, allowedOrigin, pageId = null) {
     let body;
     try {
         body = await req.json();
@@ -1565,10 +1548,10 @@ async function handleLeadSubmission(req, site, env, ctx, allowedOrigin) {
     // Save lead into sneak_leads
     await env.DB.prepare(`
         INSERT INTO sneak_leads (
-            id, site_id, listing_key, lead_type, name, email, phone, message, source_url, created_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+            id, site_id, listing_key, lead_type, name, email, phone, message, source_url, created_at${pageId ? ", page_id" : ""}
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP${pageId ? ", ?" : ""})
     `).bind(
-        leadId, site.site_id, listingKey, leadType, name, email, phone, message, sourceUrl
+        leadId, site.site_id, listingKey, leadType, name, email, phone, message, sourceUrl, ...(pageId ? [pageId] : [])
     ).run();
 
     await notifyOwner(env,ctx,'inquiry_'+leadId);
