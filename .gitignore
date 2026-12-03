@@ -27,3 +27,4 @@ scratch/*.sql
 
 # market-history backfill output (Bridge data)
 backfill-out/
+backfill-started-at.txt

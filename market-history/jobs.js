@@ -9,7 +9,7 @@ import { historyStatements } from './history.js';
 import { computePeriod, computeSnapshot, monthRange, weekRange, LIVE_STATUSES, PERIOD_ROWS_SQL } from './metrics.js';
 
 const BATCH = 50;
-const AGG_COLUMNS = [
+export const AGG_COLUMNS = [
     'units_sold', 'median_sold_price', 'sold_volume', 'median_sold_ppsf', 'avg_sale_to_list', 'avg_sale_to_orig',
     'pct_above_list', 'pct_cash', 'median_days_to_contract', 'median_days_escrow', 'median_list_to_close',
     'median_sold_sqft', 'new_listings', 'median_orig_price', 'pct_distressed', 'new_contracts', 'median_dom_contracts',
@@ -66,10 +66,15 @@ export async function runMonthlyAggregates(db, period) {
     return writeAggregates(db, 'month', period, computePeriod(await periodRows(db, a, b), a, b));
 }
 
+/** Weekly numbers skip ZIP segments: a week of one ZIP is mostly noise, and it would double the table. */
+export function weeklySegments(metrics) {
+    return new Map([...metrics].filter(([seg]) => !seg.startsWith('zip:')));
+}
+
 /** Recomputes the Monday-to-Sunday week containing `date` (YYYY-MM-DD). */
 export async function runWeeklyAggregates(db, date) {
     const [a, b] = weekRange(date);
-    return writeAggregates(db, 'week', a, computePeriod(await periodRows(db, a, b), a, b));
+    return writeAggregates(db, 'week', a, weeklySegments(computePeriod(await periodRows(db, a, b), a, b)));
 }
 
 /** Records today's inventory per segment from current statuses. */
