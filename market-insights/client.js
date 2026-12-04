@@ -175,7 +175,8 @@ const MI = (() => {
   async function api(path, params) {
     const q = new URLSearchParams();
     for (const k in params || {}) if (params[k] != null && params[k] !== '') q.set(k, params[k]);
-    const r = await fetch('/api/market/' + path + (q.toString() ? '?' + q : ''));
+    const r = await fetch('/api/market/' + path + (q.toString() ? '?' + q : ''), { credentials: 'same-origin' });
+    if (r.status === 401) { location.href = '/signin?next=' + encodeURIComponent(location.pathname + location.search); throw new Error('signed out'); }
     const body = await r.json();
     if (!r.ok) throw new Error(body.error || 'request failed');
     return body;
@@ -192,30 +193,88 @@ const MI = (() => {
 
 export const BASE_CSS = `
 :root {
-  --mi-brand: #12324a; --mi-accent: #1f8fb8; --mi-accent-2: #e0782f;
-  --mi-bg: #f5f7fa; --mi-surface: #ffffff; --mi-text: #0f1b2a; --mi-muted: #5b6b7d; --mi-line: #e3e8ef; --mi-grid: #eef1f5;
-  --mi-good: #0f8a5f; --mi-bad: #c2412d; --mi-radius: 14px;
-  --mi-font: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  --mi-bg: #f6f7f9; --mi-surface: #ffffff; --mi-surface-2: #f9fafb; --mi-text: #0f172a; --mi-muted: #64748b; --mi-line: #e4e7ec; --mi-grid: #eef0f3;
+  --mi-accent: #0b63e5; --mi-accent-hover: #0954c4; --mi-accent-weak: #eaf2ff; --mi-accent-2: #f08a24; --mi-brand: #0b63e5;
+  --mi-good: #157a45; --mi-good-weak: #e6f5ec; --mi-bad: #c0352b; --mi-bad-weak: #fdecea; --mi-neutral-weak: #f1f3f6;
+  --mi-radius: 16px; --mi-radius-sm: 10px;
+  --mi-shadow: 0 1px 2px rgba(16, 24, 40, .04), 0 1px 3px rgba(16, 24, 40, .06);
+  --mi-shadow-lg: 0 12px 32px rgba(16, 24, 40, .12);
+  --mi-font: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+  color-scheme: light;
 }
-@media (prefers-color-scheme: dark) {
-  :root:not(.mi-light) { --mi-bg: #0c1420; --mi-surface: #131e2c; --mi-text: #e8eef5; --mi-muted: #93a3b5; --mi-line: #223144; --mi-grid: #1b2838; --mi-good: #3fc08f; --mi-bad: #f07d68; }
+:root[data-theme="dark"] {
+  --mi-bg: #0b0f15; --mi-surface: #141a22; --mi-surface-2: #10151c; --mi-text: #f1f5f9; --mi-muted: #94a3b8; --mi-line: #263040; --mi-grid: #1c2430;
+  --mi-accent: #4d8dff; --mi-accent-hover: #6ea2ff; --mi-accent-weak: #15284a; --mi-brand: #4d8dff;
+  --mi-good: #4cc38a; --mi-good-weak: #10301f; --mi-bad: #f2786d; --mi-bad-weak: #3a1715; --mi-neutral-weak: #1c2430;
+  --mi-shadow: 0 1px 2px rgba(0, 0, 0, .3); --mi-shadow-lg: 0 12px 32px rgba(0, 0, 0, .45);
+  color-scheme: dark;
 }
 * { box-sizing: border-box; }
-body { margin: 0; font-family: var(--mi-font); color: var(--mi-text); background: var(--mi-bg); -webkit-font-smoothing: antialiased; }
+body { margin: 0; font-family: var(--mi-font); color: var(--mi-text); background: var(--mi-bg); -webkit-font-smoothing: antialiased; font-feature-settings: 'cv11', 'ss01'; }
 .mi-chart { position: relative; width: 100%; }
 .mi-chart svg { display: block; overflow: hidden; max-width: 100%; }
 .mi-grid line { stroke: var(--mi-grid); stroke-width: 1; }
 .mi-grid text { fill: var(--mi-muted); font-size: 11.5px; font-family: var(--mi-font); }
 .mi-empty { fill: var(--mi-muted); font-size: 14px; }
 .mi-cross { stroke: var(--mi-muted); stroke-dasharray: 3 3; stroke-width: 1; }
-.mi-tip { display: none; position: absolute; z-index: 5; pointer-events: none; background: var(--mi-surface); border: 1px solid var(--mi-line); border-radius: 10px; padding: 8px 10px; font-size: 12.5px; box-shadow: 0 6px 24px rgba(15, 27, 42, .12); min-width: 150px; }
+.mi-tip { display: none; position: absolute; z-index: 5; pointer-events: none; background: var(--mi-surface); border: 1px solid var(--mi-line); border-radius: 12px; padding: 10px 12px; font-size: 12.5px; box-shadow: var(--mi-shadow-lg); min-width: 160px; }
 .mi-tip-h { font-weight: 700; margin-bottom: 4px; }
 .mi-tip-r { display: flex; align-items: center; gap: 6px; white-space: nowrap; color: var(--mi-muted); }
 .mi-tip-r b { color: var(--mi-text); margin-left: auto; padding-left: 10px; }
 .mi-sw { width: 10px; height: 10px; border-radius: 3px; display: inline-block; }
-.mi-spark { width: 100%; height: 28px; display: block; }
+.mi-spark { width: 100%; height: 30px; display: block; }
 .d-good { color: var(--mi-good); } .d-bad { color: var(--mi-bad); } .d-neutral { color: var(--mi-muted); }
+.pill-d { display: inline-flex; align-items: center; gap: 4px; border-radius: 999px; padding: 3px 9px; font-size: 12px; font-weight: 600; white-space: nowrap; background: var(--mi-neutral-weak); color: var(--mi-muted); }
+.pill-d.d-good { background: var(--mi-good-weak); color: var(--mi-good); }
+.pill-d.d-bad { background: var(--mi-bad-weak); color: var(--mi-bad); }
+.pill-d small { font-weight: 500; opacity: .8; font-size: 11.5px; }
+.ico { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; flex: none; }
 `;
+
+/** Simple line icons (24x24, stroke = currentColor). Server and browser both use them. */
+export const ICONS = {
+  logo: '<path d="M4 20V10l8-6 8 6v10"/><path d="M9 20v-5h6v5"/><path d="M8.5 11.5h0"/>',
+  tag: '<path d="M20.6 13.4 13.4 20.6a2 2 0 0 1-2.8 0L3 13V3h10l7.6 7.6a2 2 0 0 1 0 2.8Z"/><circle cx="7.5" cy="7.5" r="1.5"/>',
+  key: '<circle cx="7.5" cy="15.5" r="4.5"/><path d="m10.7 12.3 9.3-9.3M16 7l3 3M14 9l2 2"/>',
+  stack: '<path d="m12 3 9 5-9 5-9-5 9-5Z"/><path d="m3 13 9 5 9-5"/>',
+  clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+  calendar: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>',
+  percent: '<path d="M19 5 5 19"/><circle cx="7" cy="7" r="2.5"/><circle cx="17" cy="17" r="2.5"/>',
+  sparkle: '<path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3Z"/><path d="M19 17v4M17 19h4"/>',
+  cash: '<rect x="2.5" y="6" width="19" height="12" rx="2"/><circle cx="12" cy="12" r="2.5"/><path d="M6 9.5v0M18 14.5v0"/>',
+  chart: '<path d="M3 20h18"/><path d="m4 15 5-5 4 4 7-7"/><path d="M15 7h5v5"/>',
+  grid: '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
+  share: '<path d="M4 12v7a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-7"/><path d="M12 3v12M7 8l5-5 5 5"/>',
+  code: '<path d="m8 8-5 4 5 4M16 8l5 4-5 4M13.5 5l-3 14"/>',
+  download: '<path d="M12 3v12M7 10l5 5 5-5"/><path d="M4 20h16"/>',
+  print: '<path d="M6 9V3h12v6"/><rect x="3" y="9" width="18" height="8" rx="2"/><path d="M6 14h12v7H6z"/>',
+  image: '<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-5-5L5 21"/>',
+  palette: '<path d="M12 3a9 9 0 1 0 0 18c1.2 0 2-.8 2-1.8 0-.5-.2-.9-.5-1.2-.3-.3-.5-.7-.5-1.2 0-1 .8-1.8 1.8-1.8H17a4 4 0 0 0 4-4c0-4.4-4-8-9-8Z"/><circle cx="7.5" cy="11.5" r="1"/><circle cx="10.5" cy="7.5" r="1"/><circle cx="15.5" cy="8.5" r="1"/>',
+  sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
+  moon: '<path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z"/>',
+  user: '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>',
+  logout: '<path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3"/><path d="M10 17l-5-5 5-5M5 12h11"/>',
+  lock: '<rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
+  check: '<path d="m5 12 5 5L20 7"/>',
+  link: '<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>',
+  upload: '<path d="M12 21V9M7 14l5-5 5 5"/><path d="M4 4h16"/>',
+  trash: '<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>',
+  arrow: '<path d="M5 12h14M13 6l6 6-6 6"/>',
+  hub: '<path d="M3 21h18M5 21V9l7-5 7 5v12"/><path d="M10 21v-6h4v6"/>',
+};
+
+export function icon(name, cls = 'ico') {
+    return `<svg class="${cls}" viewBox="0 0 24 24" aria-hidden="true">${ICONS[name] || ''}</svg>`;
+}
+
+/** Which icon each headline metric gets. */
+export const METRIC_ICONS = {
+    median_sold_price: 'tag', units_sold: 'key', active_inventory: 'stack', months_supply: 'calendar',
+    median_days_to_contract: 'clock', avg_sale_to_list: 'percent', new_listings: 'sparkle', pct_cash: 'cash',
+};
+
+/** Sets data-theme before first paint: saved choice, else light. */
+export const THEME_BOOT = "(function(){try{var t=localStorage.getItem('mi-theme');if(t==='dark'||t==='light')document.documentElement.setAttribute('data-theme',t);}catch(e){}})();";
 
 /** Escapes text for HTML element content and attribute values. */
 export function esc(v) {

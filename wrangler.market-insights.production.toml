@@ -20,3 +20,15 @@ migrations_dir = "market-history/migrations"
 binding = "DB"
 database_name = "sneak-idx-production"
 database_id = "9d3c529d-a769-4ab3-9385-d9c8bc5e937d"
+
+# Member sessions, saved branding/export settings and uploaded headshots/logos. Not created in Cloudflare yet:
+# run `wrangler d1 create market-insights-app`, put the id here, then apply market-insights/migrations.
+[[d1_databases]]
+binding = "APP"
+database_name = "market-insights-app"
+database_id = "00000000-0000-0000-0000-000000000000"
+migrations_dir = "market-insights/migrations"
+
+[vars]
+HUB_URL = "https://ccor-member-hub-prototype.bonitaspringsrealtors.workers.dev"
+# HUB_LAUNCH_SECRET is a secret shared with the Member Hub: `wrangler secret put HUB_LAUNCH_SECRET`.

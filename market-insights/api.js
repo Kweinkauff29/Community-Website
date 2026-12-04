@@ -168,3 +168,24 @@ export async function handleApi(db, url, now = new Date()) {
         default: return null;
     }
 }
+
+/**
+ * Everything one embed card needs, read on the server so the public embed never calls the members-only API.
+ * Bad parameters fall back to defaults instead of failing a card on someone's website.
+ */
+export async function getEmbedData(db, params, now = new Date()) {
+    let seg;
+    try { seg = segFromParams(params); } catch { seg = 'all|all|all'; }
+    const metric = METRICS[params.get('metric')] ? params.get('metric') : 'median_sold_price';
+    const months = Math.min(Math.max(parseInt(params.get('months') || '24', 10) || 24, 6), 120);
+    const to = latestCompleteMonth(now), from = shiftMonth(to, -(months - 1));
+    const [sum, ser] = await Promise.all([getSummary(db, seg, to), getSeries(db, seg, [metric], from, to)]);
+    const m = METRICS[metric];
+    return {
+        seg, metric, label: sum.label, period: to,
+        meta: { label: m.label, format: m.format, good: m.good || null },
+        value: sum.metrics[metric].value, yoy: sum.metrics[metric].yoy,
+        periods: ser.periods, values: ser.series[metric],
+        source: SOURCE_NOTE,
+    };
+}

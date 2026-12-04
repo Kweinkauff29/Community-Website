@@ -1,20 +1,30 @@
 /**
  * market-insights/worker.js
  *
- * Market Insights: the Domus replacement. Read-only; makes no Bridge calls.
- *   /                 dashboard page (?area=&type=&band=&metric=&period=&site=)
- *   /embed            chart card for agent and broker websites (iframe)
- *   /api/market/*     JSON (see api.js)
- *   /health
- * Bindings: HISTORY (mls-history, read), DB (sneak-idx-production, read: agent branding for ?site=).
+ * Market Insights: the Domus replacement. Makes no Bridge calls.
+ * Members only (signed in through the CCOR Member Hub, see auth.js):
+ *   /                 dashboard          /flyers   flyer studio          /branding  saved branding
+ *   /api/market/*     market JSON (api.js)          /api/me*  branding + export settings (profile.js)
+ * Public:
+ *   /embed            chart card for agent and broker websites (numbers rendered on the server)
+ *   /asset/<id>       a member's uploaded headshot or logo (random ids, used by embeds)
+ *   /signin, /auth/launch, /auth/logout, /health
+ * Bindings: HISTORY (mls-history, read), APP (market-insights-app: sessions, profiles, images),
+ *           DB (sneak-idx-production, read: SNEAK branding for ?site=).
+ * Vars/secrets: HUB_URL, HUB_LAUNCH_SECRET (shared with the Member Hub), DEV_LOGIN (local only).
  */
 
-import { handleApi, BadRequest } from './api.js';
+import { handleApi, getEmbedData, BadRequest } from './api.js';
 import { renderPage } from './ui.js';
 import { renderEmbed } from './embed.js';
+import { renderSignin } from './shell.js';
+import { renderBranding } from './branding.js';
+import { renderFlyers } from './flyers.js';
+import { verifyLaunch, startSession, currentMember, endSession, sessionCookie, safeNext, devLoginAllowed, randomToken } from './auth.js';
+import { handleMe, profileView, loadAgentBrand, serveAsset, Invalid } from './profile.js';
 
 const API_TTL = 3600;          // aggregates change once a night
-const PAGE_TTL = 300;
+const EMBED_TTL = 1800;
 
 const SITE_RE = /^[A-Za-z0-9_-]{1,64}$/;
 const COLOR_RE = /^#[0-9a-fA-F]{3}([0-9a-fA-F]{3})?$/;
@@ -55,59 +65,79 @@ const BASE_HEADERS = {
     'Referrer-Policy': 'strict-origin-when-cross-origin',
 };
 
-function csp(frameAncestors) {
+function csp(frameAncestors, extraConnect = '') {
     return [
         "default-src 'self'",
         "script-src 'self' 'unsafe-inline'",
         "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
-        "font-src https://fonts.gstatic.com",
-        "img-src 'self' https: data:",
-        "connect-src 'self'",
+        "font-src https://fonts.gstatic.com data:",
+        "img-src 'self' https: data: blob:",
+        `connect-src 'self'${extraConnect}`,
         `frame-ancestors ${frameAncestors}`,
         "base-uri 'none'",
         "form-action 'self'",
     ].join('; ');
 }
 
-function json(body, status = 200, ttl = 0) {
+function json(body, status = 200, extra = {}) {
     return new Response(JSON.stringify(body), {
         status,
-        headers: {
-            ...BASE_HEADERS,
-            'Content-Type': 'application/json; charset=utf-8',
-            'Cache-Control': ttl ? `public, max-age=300, s-maxage=${ttl}` : 'no-store',
-        },
+        headers: { ...BASE_HEADERS, 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...extra },
     });
 }
 
-function html(body, frameAncestors, ttl = PAGE_TTL) {
-    return new Response(body, {
-        headers: {
-            ...BASE_HEADERS,
-            'Content-Type': 'text/html; charset=utf-8',
-            'Cache-Control': `public, max-age=60, s-maxage=${ttl}`,
-            'Content-Security-Policy': csp(frameAncestors),
-        },
-    });
+function html(body, { frameAncestors = "'none'", cache = 'private, no-store', connect = '', status = 200, cookie } = {}) {
+    const headers = new Headers({ ...BASE_HEADERS, 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': cache, 'Content-Security-Policy': csp(frameAncestors, connect) });
+    if (cookie) headers.append('Set-Cookie', cookie);
+    return new Response(body, { status, headers });
 }
 
-async function cached(req, ctx, make) {
-    if (req.method !== 'GET') return make();
+function redirect(location, cookie) {
+    const headers = new Headers({ ...BASE_HEADERS, Location: location, 'Cache-Control': 'no-store' });
+    if (cookie) headers.append('Set-Cookie', cookie);
+    return new Response(null, { status: 303, headers });
+}
+
+/** Shared edge cache for market JSON. Only reached after the member check; the browser copy stays private. */
+async function cachedApi(req, ctx, make) {
     const cache = typeof caches !== 'undefined' ? caches.default : null;
     const key = new Request(new URL(req.url).toString(), { method: 'GET' });
-    const hit = cache && await cache.match(key);
-    if (hit) return hit;
-    const res = await make();
-    if (cache && res.ok && ctx?.waitUntil) ctx.waitUntil(cache.put(key, res.clone()));
-    return res;
+    let res = cache && await cache.match(key);
+    if (!res) {
+        res = await make();
+        if (cache && res.ok && ctx?.waitUntil) {
+            const shared = new Response(res.clone().body, res);
+            shared.headers.set('Cache-Control', `public, s-maxage=${API_TTL}`);
+            ctx.waitUntil(cache.put(key, shared));
+        }
+    }
+    const out = new Response(res.body, res);
+    out.headers.set('Cache-Control', res.ok ? 'private, max-age=300' : 'no-store');
+    return out;
 }
+
+const hubUrl = env => (env.HUB_URL && /^https:\/\//.test(env.HUB_URL) ? env.HUB_URL.replace(/\/$/, '') : null);
+function hubLaunchUrl(env, next) {
+    const hub = hubUrl(env);
+    return hub ? `${hub}/api/tools/market-insights/launch?next=${encodeURIComponent(safeNext(next))}` : '/signin';
+}
+
+const MEMBER_PAGES = { '/': renderPage, '/flyers': renderFlyers, '/branding': renderBranding };
+const WRITE_ROUTES = /^\/(auth\/logout|api\/me(\/asset(\/(photo|logo|hub-photo))?)?)$/;
 
 export default {
     async fetch(req, env, ctx) {
         const url = new URL(req.url);
-        if (req.method !== 'GET' && req.method !== 'HEAD') return json({ error: 'read-only' }, 405);
+        const path = url.pathname;
+        const method = req.method;
 
-        if (url.pathname === '/health') {
+        if (!['GET', 'HEAD'].includes(method)) {
+            if (!WRITE_ROUTES.test(path)) return json({ error: 'method not allowed' }, 405);
+            // Writes only from our own pages (SameSite=Lax already blocks cross-site cookies; this is the second lock).
+            if (req.headers.get('Origin') !== url.origin) return json({ error: 'cross-site request refused' }, 403);
+        }
+
+        if (path === '/health') {
             try {
                 // One segment only, so the (grain, seg, period) index answers it.
                 const r = await env.HISTORY.prepare("SELECT period AS last, computed_at AS computed FROM agg_period WHERE grain = 'month' AND seg = 'all|all|all' ORDER BY period DESC LIMIT 1").first();
@@ -118,28 +148,82 @@ export default {
             }
         }
 
-        if (url.pathname.startsWith('/api/market/')) {
-            return cached(req, ctx, async () => {
+        // ---------- public ----------
+        if (path === '/embed') {
+            const cache = typeof caches !== 'undefined' ? caches.default : null;
+            const key = new Request(url.toString(), { method: 'GET' });
+            const hit = cache && await cache.match(key);
+            if (hit) return hit;
+            let data = null;
+            try { data = await getEmbedData(env.HISTORY, url.searchParams); } catch (err) { console.error(JSON.stringify({ path, error: err.message })); }
+            const brand = await loadAgentBrand(env.APP, url.searchParams.get('agent')) || await loadBranding(env, url.searchParams.get('site'));
+            const res = html(renderEmbed({ brand, data, theme: url.searchParams.get('theme') }), { frameAncestors: '*', cache: data ? `public, max-age=300, s-maxage=${EMBED_TTL}` : 'no-store' });
+            if (cache && data && ctx?.waitUntil) ctx.waitUntil(cache.put(key, res.clone()));
+            return res;
+        }
+        const asset = /^\/asset\/([A-Za-z0-9_-]{16,32})$/.exec(path);
+        if (asset) return (await serveAsset(env.APP, asset[1])) || new Response('Not found', { status: 404, headers: BASE_HEADERS });
+
+        if (path === '/signin') {
+            const next = safeNext(url.searchParams.get('next') || '/');
+            if (await currentMember(req, env.APP)) return redirect(next);
+            return html(renderSignin({ hubLaunchUrl: hubLaunchUrl(env, next), reason: url.searchParams.get('reason'), devLogin: devLoginAllowed(env, url) }));
+        }
+        if (path === '/auth/launch') {
+            const v = await verifyLaunch(url.searchParams.get('t'), env.HUB_LAUNCH_SECRET);
+            if (!v.ok) return redirect('/signin?reason=' + v.reason);
+            let token;
+            try { token = await startSession(env.APP, v.member, v.nonce, v.exp); }
+            catch (err) {
+                // A reused nonce is the usual cause (link opened twice); ask the member to launch again.
+                console.error(JSON.stringify({ path, error: err.message }));
+                return redirect('/signin?reason=invalid');
+            }
+            return redirect(safeNext(url.searchParams.get('next') || '/'), sessionCookie(token));
+        }
+        if (path === '/auth/dev' && devLoginAllowed(env, url)) {
+            const token = await startSession(env.APP, { id: 'dev-member', type: 'realtor', name: 'Test Member', email: 'test.member@example.com', org: 'Sample Realty', photo: null }, randomToken(16), Math.floor(Date.now() / 1000) + 60);
+            return redirect('/', sessionCookie(token));
+        }
+        if (path === '/auth/logout' && method === 'POST') {
+            await endSession(req, env.APP);
+            return redirect('/signin?reason=signed-out', sessionCookie('', 0));
+        }
+
+        // ---------- members only ----------
+        const isApi = path.startsWith('/api/');
+        if (!MEMBER_PAGES[path] && !isApi) return new Response('Not found', { status: 404, headers: BASE_HEADERS });
+        const member = await currentMember(req, env.APP);
+        if (!member) {
+            return isApi ? json({ error: 'sign in required' }, 401) : redirect('/signin?next=' + encodeURIComponent(path + url.search));
+        }
+
+        if (path.startsWith('/api/market/')) {
+            if (method !== 'GET' && method !== 'HEAD') return json({ error: 'method not allowed' }, 405);
+            return cachedApi(req, ctx, async () => {
                 try {
                     const body = await handleApi(env.HISTORY, url);
-                    return body ? json(body, 200, API_TTL) : json({ error: 'not found' }, 404);
+                    return body ? json(body) : json({ error: 'not found' }, 404);
                 } catch (err) {
                     if (err instanceof BadRequest) return json({ error: err.message }, 400);
-                    console.error(JSON.stringify({ path: url.pathname, error: err.message }));
+                    console.error(JSON.stringify({ path, error: err.message }));
                     return json({ error: 'market data unavailable' }, 503);
                 }
             });
         }
-
-        if (url.pathname === '/' || url.pathname === '/embed') {
-            return cached(req, ctx, async () => {
-                const brand = await loadBranding(env, url.searchParams.get('site'));
-                return url.pathname === '/'
-                    ? html(renderPage({ brand }), "'self'")
-                    : html(renderEmbed({ brand }), '*');
-            });
+        if (path === '/api/me' || path.startsWith('/api/me/')) {
+            try {
+                const r = await handleMe(req, env.APP, member, path);
+                return r ? json(r.body, r.status) : json({ error: 'not found' }, 404);
+            } catch (err) {
+                if (err instanceof Invalid) return json({ error: err.message }, 400);
+                console.error(JSON.stringify({ path, error: err.message }));
+                return json({ error: 'could not save' }, 500);
+            }
         }
+        if (isApi) return json({ error: 'not found' }, 404);
 
-        return new Response('Not found', { status: 404, headers: BASE_HEADERS });
+        const page = MEMBER_PAGES[path]({ member, me: profileView(member), hubUrl: hubUrl(env) });
+        return html(page, { frameAncestors: "'self'", connect: path === '/flyers' ? ' https://fonts.googleapis.com https://fonts.gstatic.com' : '' });
     },
 };

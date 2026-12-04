@@ -1,63 +1,56 @@
 /**
  * market-insights/ui.js
  *
- * The Market Insights dashboard. Server renders the shell (and agent branding when ?site= is set);
- * the browser loads numbers from /api/market/* and keeps the selection in the URL so every view can be shared.
- * Printing gives a one-page branded report.
+ * The Market Insights dashboard (members only). The server renders the frame and the member's branding for the
+ * printed report; the browser loads numbers from /api/market/* and keeps the selection in the URL so every view
+ * can be shared with another member. Printing gives a one-page report with the member's branding.
  */
 
-import { CLIENT_LIB, BASE_CSS, esc, scriptJson } from './client.js';
+import { CLIENT_LIB, esc, scriptJson, icon, METRIC_ICONS } from './client.js';
+import { renderShell } from './shell.js';
 
 const HEADLINE = ['median_sold_price', 'units_sold', 'active_inventory', 'months_supply', 'median_days_to_contract', 'avg_sale_to_list', 'new_listings', 'pct_cash'];
 
-export function renderPage({ brand } = {}) {
-    const accent = brand?.secondary || brand?.primary || null;
-    const brandCss = brand ? `:root{${brand.primary ? `--mi-brand:${brand.primary};` : ''}${accent ? `--mi-accent:${accent};` : ''}}` : '';
-    const title = brand?.name ? `Market Insights · ${brand.name}` : 'Market Insights · Coconut Coast REALTORS®';
-    return `<!doctype html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>${esc(title)}</title>
-<meta name="description" content="Southwest Florida housing market: prices, sales, inventory and days on market by city, ZIP, home type and price.">
-<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-<style>${BASE_CSS}${PAGE_CSS}${brandCss}</style>
-</head>
-<body>
-<header class="top">
-  <div class="wrap top-in">
-    <div class="who">
-      ${brand?.photo ? `<img class="who-photo" src="${esc(brand.photo)}" alt="">` : '<div class="who-mark" aria-hidden="true">CC</div>'}
-      <div>
-        <div class="who-name">${esc(brand?.name || 'Coconut Coast REALTORS®')}</div>
-        <div class="who-sub">${esc(brand?.brokerage || 'Market Insights')}</div>
-      </div>
-    </div>
-    ${brand?.logo ? `<img class="who-logo" src="${esc(brand.logo)}" alt="${esc(brand.brokerage || '')}">` : ''}
-    <div class="top-actions no-print">
-      <button class="btn ghost" id="act-share" type="button">Share link</button>
-      <button class="btn ghost" id="act-embed" type="button">Embed</button>
-      <button class="btn" id="act-print" type="button">Download report</button>
-    </div>
-  </div>
-</header>
+/** Print-only header and footer with the member's branding and export settings. */
+function printBrand(me) {
+    if (!me) return { top: '', bottom: '' };
+    const b = me.brand, x = me.export;
+    const name = b.display_name || me.member.name || '';
+    const contact = [x.showPhone && b.phone, x.showEmail && b.email, x.showWebsite && b.website && b.website.replace(/^https:\/\//, '').replace(/\/$/, ''), x.showLicense && b.license && 'Lic. ' + b.license].filter(Boolean);
+    const top = `<div class="pr-top">
+      ${x.showPhoto && b.photo ? `<img class="pr-photo" src="${esc(b.photo)}" alt="">` : ''}
+      <div class="pr-who"><b>${esc(name)}</b><span>${esc([b.title, b.brokerage].filter(Boolean).join(' · '))}</span><span>${esc(contact.join('  ·  '))}</span></div>
+      ${x.showLogo && b.logo ? `<img class="pr-logo" src="${esc(b.logo)}" alt="">` : ''}
+    </div>`;
+    const bottom = `<div class="pr-bottom">${x.disclaimer ? `<p>${esc(x.disclaimer)}</p>` : ''}</div>`;
+    return { top, bottom };
+}
 
-<main class="wrap">
-  <section class="hero">
-    <div>
+export function renderPage({ member, me, hubUrl } = {}) {
+    const pr = printBrand(me);
+    const brandColor = me?.brand?.primary_color || null;
+    const body = `
+<main class="wrap dash">
+  ${pr.top}
+  <section class="ph">
+    <div class="ph-l">
       <p class="eyebrow" id="hero-eyebrow">Market report</p>
       <h1 id="hero-title">Southwest Florida housing market</h1>
       <p class="hero-sub" id="hero-sub">Loading the latest numbers…</p>
     </div>
+    <div class="ph-r no-print">
+      <button class="btn ghost" id="act-share" type="button">${icon('link')}Copy link</button>
+      <button class="btn ghost" id="act-embed" type="button">${icon('code')}Embed</button>
+      <a class="btn ghost" id="act-flyer" href="/flyers">${icon('image')}Make a flyer</a>
+      <button class="btn" id="act-print" type="button">${icon('download')}Download report</button>
+    </div>
   </section>
 
-  <section class="filters no-print" aria-label="Filters">
-    <label class="f"><span>Area</span><select id="f-area"></select></label>
+  <section class="card filters no-print" aria-label="Filters">
+    <label class="f f-area"><span>Area</span><select id="f-area"></select></label>
+    <label class="f"><span>Month</span><select id="f-period"></select></label>
     <div class="f"><span>Home type</span><div class="chips" id="f-type" role="radiogroup" aria-label="Home type"></div></div>
     <div class="f"><span>Price</span><div class="chips" id="f-band" role="radiogroup" aria-label="Price range"></div></div>
-    <label class="f"><span>Month</span><select id="f-period"></select></label>
   </section>
 
   <section class="kpis" id="kpis" aria-label="Headline numbers"></section>
@@ -71,9 +64,11 @@ export function renderPage({ brand } = {}) {
       <div class="card-tools no-print">
         <select id="c-metric" aria-label="Metric"></select>
         <div class="seg" id="c-range" role="radiogroup" aria-label="Time range"></div>
-        <label class="tog"><input type="checkbox" id="c-yoy" checked> Last year</label>
-        <label class="tog" title="Averages each month with the two before it, which steadies small areas"><input type="checkbox" id="c-smooth"> 3-month average</label>
       </div>
+    </div>
+    <div class="card-sub no-print">
+      <label class="tog"><input type="checkbox" id="c-yoy" checked><span></span>Compare with the year before</label>
+      <label class="tog" title="Averages each month with the two before it, which steadies small areas"><input type="checkbox" id="c-smooth"><span></span>3-month average</label>
     </div>
     <div id="main-chart"></div>
     <div class="legend" id="main-legend"></div>
@@ -100,14 +95,14 @@ export function renderPage({ brand } = {}) {
   <section class="card">
     <div class="card-h">
       <div><h2>Every number</h2><p class="muted" id="tbl-sub"></p></div>
-      <div class="card-tools no-print"><button class="btn ghost" id="act-csv" type="button">Download CSV</button></div>
+      <div class="card-tools no-print"><button class="btn ghost" id="act-csv" type="button">${icon('download')}CSV</button></div>
     </div>
     <div class="tbl-wrap"><table class="tbl" id="tbl"></table></div>
   </section>
 
   <footer class="foot">
     <p id="source"></p>
-    ${brand ? `<p class="foot-brand">${esc([brand.name, brand.brokerage, brand.phone, brand.email].filter(Boolean).join(' · '))}</p>` : ''}
+    ${pr.bottom}
   </footer>
 </main>
 
@@ -117,108 +112,104 @@ export function renderPage({ brand } = {}) {
     <p class="muted" id="dlg-text"></p>
     <textarea id="dlg-code" readonly rows="4"></textarea>
     <div class="dlg-preview" id="dlg-preview"></div>
-    <div class="dlg-actions"><button class="btn ghost" value="close">Close</button><button class="btn" id="dlg-copy" type="button">Copy</button></div>
+    <div class="dlg-actions"><button class="btn ghost" value="close">Close</button><button class="btn" id="dlg-copy" type="button">Copy code</button></div>
   </form>
-</dialog>
-<div class="toast" id="toast" role="status" aria-live="polite"></div>
-
-<script>
+</dialog>`;
+    const script = `
 ${CLIENT_LIB}
-const BRAND = ${scriptJson(brand)};
+const ME = ${scriptJson(me ? { publicId: me.publicId, embedBranding: me.export.embedBranding } : null)};
 const HEADLINE = ${scriptJson(HEADLINE)};
-${PAGE_JS}
-</script>
-</body>
-</html>`;
+const ICON_SVG = ${scriptJson(Object.fromEntries(HEADLINE.map(k => [k, icon(METRIC_ICONS[k])])))};
+${PAGE_JS_BODY}`;
+    const printColor = brandColor ? `.pr-top{border-color:${brandColor}}.pr-top b{color:${brandColor}}` : '';
+    return renderShell({ title: 'Market Insights · Coconut Coast REALTORS®', active: 'dashboard', member, hubUrl, body, script, css: PAGE_CSS + printColor });
 }
 
 const PAGE_CSS = `
-.wrap { max-width: 1180px; margin: 0 auto; padding: 0 20px; }
-.top { background: var(--mi-surface); border-bottom: 1px solid var(--mi-line); position: sticky; top: 0; z-index: 20; }
-.top-in { display: flex; align-items: center; gap: 16px; min-height: 64px; }
-.who { display: flex; align-items: center; gap: 12px; }
-.who-mark { width: 38px; height: 38px; border-radius: 10px; background: var(--mi-brand); color: #fff; display: grid; place-items: center; font-weight: 800; letter-spacing: .5px; }
-.who-photo { width: 40px; height: 40px; border-radius: 50%; object-fit: cover; }
-.who-name { font-weight: 700; font-size: 15px; }
-.who-sub { color: var(--mi-muted); font-size: 12.5px; }
-.who-logo { max-height: 34px; max-width: 140px; object-fit: contain; }
-.top-actions { margin-left: auto; display: flex; gap: 8px; }
-.btn { font: inherit; font-size: 13.5px; font-weight: 600; border-radius: 10px; padding: 8px 14px; border: 1px solid var(--mi-accent); background: var(--mi-accent); color: #fff; cursor: pointer; }
-.btn.ghost { background: transparent; color: var(--mi-text); border-color: var(--mi-line); }
-.btn:hover { filter: brightness(1.05); } .btn.ghost:hover { border-color: var(--mi-accent); }
-.btn:focus-visible, select:focus-visible, .chip:focus-visible { outline: 2px solid var(--mi-accent); outline-offset: 2px; }
-.hero { padding: 28px 0 8px; }
-.eyebrow { margin: 0; text-transform: uppercase; letter-spacing: .08em; font-size: 12px; font-weight: 700; color: var(--mi-accent); }
-h1 { margin: 6px 0 6px; font-size: clamp(24px, 3.4vw, 34px); letter-spacing: -.02em; }
-.hero-sub { margin: 0; color: var(--mi-muted); font-size: 15px; max-width: 760px; }
-.filters { display: flex; flex-wrap: wrap; gap: 14px 22px; align-items: flex-end; padding: 16px 0 20px; }
-.f { display: flex; flex-direction: column; gap: 6px; font-size: 12px; font-weight: 600; color: var(--mi-muted); }
-select { font: inherit; font-size: 14px; color: var(--mi-text); background: var(--mi-surface); border: 1px solid var(--mi-line); border-radius: 10px; padding: 8px 10px; min-width: 160px; }
-#f-area { min-width: 240px; }
+.dash { padding-bottom: 40px; }
+.ph { display: flex; justify-content: space-between; align-items: flex-end; gap: 20px; flex-wrap: wrap; padding: 28px 0 18px; }
+.ph-l { max-width: 760px; }
+.ph-r { display: flex; gap: 8px; flex-wrap: wrap; }
+.eyebrow { margin: 0; font-size: 13px; font-weight: 600; color: var(--mi-accent); }
+h1 { margin: 6px 0 8px; font-size: clamp(26px, 3.2vw, 34px); font-weight: 800; letter-spacing: -.025em; line-height: 1.15; }
+.hero-sub { margin: 0; color: var(--mi-muted); font-size: 15.5px; line-height: 1.55; }
+.filters { display: flex; flex-wrap: wrap; gap: 16px 24px; align-items: flex-end; margin-bottom: 18px; padding: 16px 20px; }
+.f { display: flex; flex-direction: column; gap: 7px; font-size: 12.5px; font-weight: 600; color: var(--mi-muted); }
+.f select { min-width: 170px; }
+.f-area select { min-width: 250px; }
 .chips { display: flex; flex-wrap: wrap; gap: 6px; }
-.chip { font: inherit; font-size: 13px; font-weight: 600; border: 1px solid var(--mi-line); background: var(--mi-surface); color: var(--mi-text); border-radius: 999px; padding: 6px 12px; cursor: pointer; }
-.chip[aria-checked="true"] { background: var(--mi-brand); color: #fff; border-color: var(--mi-brand); }
 .kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; margin-bottom: 18px; }
-.kpi { background: var(--mi-surface); border: 1px solid var(--mi-line); border-radius: var(--mi-radius); padding: 14px 16px 10px; cursor: pointer; text-align: left; font: inherit; color: inherit; transition: border-color .15s, transform .15s; }
-.kpi:hover { border-color: var(--mi-accent); transform: translateY(-1px); }
-.kpi[aria-pressed="true"] { border-color: var(--mi-accent); box-shadow: 0 0 0 1px var(--mi-accent) inset; }
-.kpi-l { font-size: 12.5px; color: var(--mi-muted); font-weight: 600; display: flex; justify-content: space-between; gap: 6px; }
-.kpi-v { font-size: 26px; font-weight: 800; letter-spacing: -.02em; margin: 6px 0 4px; }
-.kpi-d { display: flex; flex-wrap: wrap; gap: 2px 12px; font-size: 12px; font-weight: 600; }
-.kpi-d span { white-space: nowrap; }
-.kpi-d small { font-weight: 500; color: var(--mi-muted); }
-.info { color: var(--mi-muted); border: 1px solid var(--mi-line); border-radius: 50%; width: 16px; height: 16px; font-size: 10.5px; display: inline-grid; place-items: center; flex: none; }
-.card { background: var(--mi-surface); border: 1px solid var(--mi-line); border-radius: var(--mi-radius); padding: 18px 20px; margin-bottom: 18px; }
-.card-h { display: flex; justify-content: space-between; align-items: flex-start; gap: 14px; flex-wrap: wrap; margin-bottom: 10px; }
-.card h2 { margin: 0; font-size: 17px; letter-spacing: -.01em; }
-.muted { color: var(--mi-muted); font-size: 13px; margin: 4px 0 0; max-width: 640px; }
+.kpi { background: var(--mi-surface); border: 1px solid var(--mi-line); border-radius: var(--mi-radius); padding: 16px 18px 12px; cursor: pointer; text-align: left; font: inherit; color: inherit; box-shadow: var(--mi-shadow); transition: border-color .15s, box-shadow .15s; min-width: 0; }
+.kpi:hover { border-color: var(--mi-accent); }
+.kpi[aria-pressed="true"] { border-color: var(--mi-accent); box-shadow: 0 0 0 1px var(--mi-accent) inset, var(--mi-shadow); }
+.kpi-top { display: flex; align-items: center; gap: 10px; }
+.kpi-ic { width: 36px; height: 36px; border-radius: 10px; background: var(--mi-accent-weak); color: var(--mi-accent); display: grid; place-items: center; flex: none; }
+.kpi-l { font-size: 13.5px; font-weight: 600; color: var(--mi-text); line-height: 1.25; }
+.kpi-v { font-size: 28px; font-weight: 800; letter-spacing: -.025em; margin: 12px 0 8px; font-variant-numeric: tabular-nums; }
+.kpi-d { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+.card { margin-bottom: 18px; }
+.card-h { display: flex; justify-content: space-between; align-items: flex-start; gap: 14px; flex-wrap: wrap; margin-bottom: 8px; }
 .card-tools { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
-.seg { display: inline-flex; border: 1px solid var(--mi-line); border-radius: 10px; overflow: hidden; }
-.seg button { font: inherit; font-size: 12.5px; font-weight: 600; border: 0; background: transparent; color: var(--mi-muted); padding: 7px 11px; cursor: pointer; }
-.seg button[aria-checked="true"] { background: var(--mi-brand); color: #fff; }
-.tog { font-size: 13px; color: var(--mi-muted); display: flex; gap: 6px; align-items: center; }
-.legend { display: flex; gap: 16px; flex-wrap: wrap; font-size: 12.5px; color: var(--mi-muted); margin-top: 6px; }
+.card-sub { display: flex; gap: 20px; flex-wrap: wrap; margin: 4px 0 8px; }
+.muted { max-width: 680px; }
+.seg { display: inline-flex; background: var(--mi-surface-2); border: 1px solid var(--mi-line); border-radius: 10px; padding: 3px; gap: 2px; }
+.seg button { font: inherit; font-size: 13px; font-weight: 600; border: 0; background: transparent; color: var(--mi-muted); padding: 6px 12px; cursor: pointer; border-radius: 7px; }
+.seg button[aria-checked="true"] { background: var(--mi-surface); color: var(--mi-accent); box-shadow: var(--mi-shadow); }
+.tog { font-size: 13.5px; color: var(--mi-text); display: inline-flex; gap: 8px; align-items: center; cursor: pointer; }
+.tog input { position: absolute; opacity: 0; }
+.tog span { width: 32px; height: 18px; border-radius: 999px; background: var(--mi-line); position: relative; transition: .15s; }
+.tog span::after { content: ''; position: absolute; width: 14px; height: 14px; border-radius: 50%; background: #fff; top: 2px; left: 2px; transition: .15s; box-shadow: 0 1px 2px rgba(0,0,0,.2); }
+.tog input:checked + span { background: var(--mi-accent); }
+.tog input:checked + span::after { left: 16px; }
+.tog input:focus-visible + span { outline: 2px solid var(--mi-accent); outline-offset: 2px; }
+.legend { display: flex; gap: 16px; flex-wrap: wrap; font-size: 12.5px; color: var(--mi-muted); margin-top: 8px; }
 .legend span { display: inline-flex; align-items: center; gap: 6px; }
 .two { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, .85fr); gap: 18px; }
-.card, .kpi { min-width: 0; }
-.two .card { margin-bottom: 18px; }
 .pills { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
-.pill { font-size: 12.5px; font-weight: 600; border-radius: 999px; padding: 4px 8px 4px 10px; border: 1px solid var(--mi-line); display: inline-flex; gap: 6px; align-items: center; }
-.pill button { border: 0; background: none; color: var(--mi-muted); cursor: pointer; font-size: 14px; line-height: 1; padding: 0 2px; }
-.rank { max-height: 360px; overflow: auto; }
-.rank-row { display: grid; grid-template-columns: 22px 1fr auto; gap: 10px; align-items: center; padding: 7px 4px; border-bottom: 1px solid var(--mi-grid); font-size: 13.5px; cursor: pointer; }
-.rank-row:hover { background: var(--mi-bg); }
-.rank-row .n { color: var(--mi-muted); font-size: 12px; }
-.rank-bar { height: 6px; border-radius: 3px; background: var(--mi-accent); opacity: .85; margin-top: 4px; }
+.pill { font-size: 12.5px; font-weight: 600; border-radius: 999px; padding: 5px 8px 5px 11px; background: var(--mi-surface-2); border: 1px solid var(--mi-line); display: inline-flex; gap: 6px; align-items: center; }
+.pill button { border: 0; background: none; color: var(--mi-muted); cursor: pointer; font-size: 15px; line-height: 1; padding: 0 2px; }
+.rank { max-height: 372px; overflow: auto; margin: 0 -6px; }
+.rank-row { display: grid; grid-template-columns: 24px 1fr auto; gap: 10px; align-items: center; padding: 9px 8px; border-radius: 10px; font-size: 14px; cursor: pointer; }
+.rank-row:hover { background: var(--mi-surface-2); }
+.rank-row .n { color: var(--mi-muted); font-size: 12px; font-weight: 600; }
+.rank-bar { height: 6px; border-radius: 3px; background: var(--mi-accent); opacity: .85; margin-top: 5px; }
 .rank-row b { font-variant-numeric: tabular-nums; }
-.rank-row.me { background: color-mix(in srgb, var(--mi-accent) 10%, transparent); }
+.rank-row.me { background: var(--mi-accent-weak); }
 .tbl-wrap { overflow-x: auto; }
-.tbl { width: 100%; border-collapse: collapse; font-size: 13.5px; }
-.tbl th, .tbl td { text-align: right; padding: 9px 10px; border-bottom: 1px solid var(--mi-grid); white-space: nowrap; font-variant-numeric: tabular-nums; }
-.tbl th:first-child, .tbl td:first-child { text-align: left; white-space: normal; }
-.tbl thead th { color: var(--mi-muted); font-size: 12px; font-weight: 600; }
-.tbl .grp td { text-align: left; font-weight: 700; color: var(--mi-accent); font-size: 12px; text-transform: uppercase; letter-spacing: .06em; padding-top: 16px; }
-.tbl td .how { display: block; color: var(--mi-muted); font-size: 12px; margin-top: 2px; max-width: 520px; }
-.foot { color: var(--mi-muted); font-size: 12.5px; padding: 6px 0 40px; }
-.foot-brand { font-weight: 600; color: var(--mi-text); }
-.dlg { border: 1px solid var(--mi-line); border-radius: var(--mi-radius); background: var(--mi-surface); color: var(--mi-text); width: min(640px, 92vw); padding: 20px; }
-.dlg::backdrop { background: rgba(10, 20, 32, .45); }
-.dlg h3 { margin: 0 0 4px; }
-.dlg textarea { width: 100%; font: 12.5px/1.45 ui-monospace, Menlo, monospace; border: 1px solid var(--mi-line); border-radius: 10px; padding: 10px; background: var(--mi-bg); color: var(--mi-text); margin-top: 10px; resize: vertical; }
-.dlg-preview iframe { width: 100%; border: 1px solid var(--mi-line); border-radius: 12px; margin-top: 12px; }
-.dlg-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; }
-.toast { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%) translateY(20px); background: var(--mi-text); color: var(--mi-surface); padding: 10px 16px; border-radius: 10px; font-size: 13.5px; opacity: 0; transition: .2s; pointer-events: none; }
-.toast.on { opacity: 1; transform: translateX(-50%); }
+.tbl { width: 100%; border-collapse: collapse; font-size: 14px; }
+.tbl th, .tbl td { text-align: right; padding: 10px 12px; border-bottom: 1px solid var(--mi-grid); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.tbl th:first-child, .tbl td:first-child { text-align: left; white-space: normal; padding-left: 0; }
+.tbl thead th { color: var(--mi-muted); font-size: 12.5px; font-weight: 600; }
+.tbl .grp td { text-align: left; font-weight: 700; color: var(--mi-text); font-size: 13px; padding-top: 20px; padding-left: 0; }
+.tbl td .how { display: block; color: var(--mi-muted); font-size: 12.5px; margin-top: 2px; max-width: 520px; }
+.tbl td.dc span { display: inline-block; border-radius: 999px; padding: 2px 8px; font-size: 12.5px; font-weight: 600; }
+.tbl td.d-good span { background: var(--mi-good-weak); } .tbl td.d-bad span { background: var(--mi-bad-weak); }
+.foot { color: var(--mi-muted); font-size: 12.5px; padding: 6px 0 20px; line-height: 1.5; }
+.dlg { border: 1px solid var(--mi-line); border-radius: 18px; background: var(--mi-surface); color: var(--mi-text); width: min(660px, 92vw); padding: 24px; box-shadow: var(--mi-shadow-lg); }
+.dlg::backdrop { background: rgba(15, 23, 42, .45); }
+.dlg h3 { margin: 0 0 4px; font-size: 18px; }
+.dlg textarea { width: 100%; font: 12.5px/1.45 ui-monospace, Menlo, monospace; background: var(--mi-surface-2); margin-top: 12px; resize: vertical; }
+.dlg-preview iframe { width: 100%; border: 1px solid var(--mi-line); border-radius: 14px; margin-top: 12px; background: transparent; }
+.dlg-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
 .skel { color: transparent !important; background: linear-gradient(90deg, var(--mi-grid), var(--mi-line), var(--mi-grid)); background-size: 200% 100%; animation: sk 1.2s infinite; border-radius: 6px; }
 @keyframes sk { to { background-position: -200% 0; } }
-@media (max-width: 980px) { .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } .two { grid-template-columns: 1fr; } }
-@media (max-width: 560px) { .top-actions .ghost { display: none; } .kpi-v { font-size: 22px; } .filters { gap: 12px; } #f-area, select { min-width: 0; width: 100%; } .f { width: 100%; } }
+.pr-top, .pr-bottom { display: none; }
+@media (max-width: 1020px) { .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } .two { grid-template-columns: 1fr; } }
+@media (max-width: 560px) { .kpi-v { font-size: 23px; } .f, .f select, .f-area select { width: 100%; min-width: 0; } .ph-r .btn.ghost { flex: 1; justify-content: center; } }
 @media print {
-  :root { --mi-bg: #fff; }
-  .no-print, .top-actions, dialog, .toast { display: none !important; }
-  .top { position: static; border: 0; }
+  @page { size: letter; margin: 0.45in; }
+  :root, :root[data-theme="dark"] { --mi-bg: #fff; --mi-surface: #fff; --mi-surface-2: #fff; --mi-text: #0f172a; --mi-muted: #4b5563; --mi-line: #e5e7eb; --mi-grid: #eef0f3; --mi-shadow: none; }
+  .no-print, dialog, .toast { display: none !important; }
+  .pr-top { display: flex; align-items: center; gap: 14px; border-bottom: 3px solid var(--mi-accent); padding: 0 0 12px; margin-bottom: 4px; }
+  .pr-photo { width: 58px; height: 58px; border-radius: 50%; object-fit: cover; }
+  .pr-who { display: grid; gap: 2px; font-size: 11.5px; color: var(--mi-muted); }
+  .pr-who b { font-size: 16px; color: var(--mi-accent); }
+  .pr-logo { margin-left: auto; max-height: 48px; max-width: 170px; object-fit: contain; }
+  .pr-bottom { display: block; }
+  .ph { padding: 14px 0 8px; }
   .card, .kpi { break-inside: avoid; box-shadow: none; }
   .kpis { grid-template-columns: repeat(4, 1fr); gap: 8px; }
+  .kpi { padding: 10px 12px 6px; } .kpi-v { font-size: 20px; margin: 6px 0 4px; } .kpi-ic { width: 28px; height: 28px; }
   .two { grid-template-columns: 1fr 1fr; }
   .rank { max-height: none; }
   .tbl .how { display: none !important; }
@@ -226,7 +217,7 @@ select { font: inherit; font-size: 14px; color: var(--mi-text); background: var(
 }
 `;
 
-const PAGE_JS = String.raw`
+const PAGE_JS_BODY = String.raw`
 const qs = new URLSearchParams(location.search);
 const state = {
   area: qs.get('area') || 'all', type: qs.get('type') || 'all', band: qs.get('band') || 'all',
@@ -238,9 +229,12 @@ const $ = id => document.getElementById(id);
 const seg = () => state.area + '|' + state.type + '|' + state.band;
 const COLORS = ['var(--mi-accent)', 'var(--mi-accent-2)', '#7c5cc4', '#2f9e6b', '#c2417a'];
 
+function flyerLink() {
+  const p = new URLSearchParams({ area: state.area, type: state.type, band: state.band, metric: state.metric, period: state.period });
+  $('act-flyer').href = '/flyers?' + p;
+}
 function syncUrl() {
   const p = new URLSearchParams();
-  if (BRAND && BRAND.site) p.set('site', BRAND.site);
   for (const k of ['area', 'type', 'band', 'metric', 'range', 'rank']) {
     const def = { area: 'all', type: 'all', band: 'all', metric: 'median_sold_price', range: '5y', rank: 'city' }[k];
     if (state[k] !== def) p.set(k, state[k]);
@@ -250,9 +244,9 @@ function syncUrl() {
   if (state.smooth) p.set('smooth', '1');
   if (state.cmp.length) p.set('cmp', state.cmp.join(','));
   history.replaceState(null, '', location.pathname + (p.toString() ? '?' + p : ''));
+  if (OPT) flyerLink();
 }
 
-function toast(t) { const n = $('toast'); n.textContent = t; n.classList.add('on'); clearTimeout(n._t); n._t = setTimeout(() => n.classList.remove('on'), 1800); }
 function areaLabel(a) { const x = OPT.areas.find(z => z.key === a); return x ? x.label : a; }
 function selLabel() {
   return [areaLabel(state.area), state.type !== 'all' ? OPT.types[state.type] : null, state.band !== 'all' ? OPT.bands[state.band] : null].filter(Boolean).join(' · ');
@@ -307,7 +301,7 @@ function fillMetricSelect() {
 
 function deltaSpan(cur, ref, m, label) {
   const d = MI.delta(cur, ref, m.format, m.good);
-  const sp = MI.el('span', { class: 'd-' + (d ? d.tone : 'neutral') });
+  const sp = MI.el('span', { class: 'pill-d d-' + (d ? d.tone : 'neutral') });
   sp.appendChild(document.createTextNode(d ? (d.dir === 'up' ? '▲ ' : d.dir === 'down' ? '▼ ' : '') + d.text + ' ' : '— '));
   sp.appendChild(MI.el('small', {}, label));
   return sp;
@@ -321,13 +315,14 @@ async function renderKpis() {
   HEADLINE.forEach(k => {
     const m = OPT.metrics[k], v = SUM.metrics[k];
     const b = MI.el('button', { class: 'kpi', type: 'button', 'aria-pressed': String(state.metric === k), title: m.how });
-    const l = MI.el('div', { class: 'kpi-l' });
-    l.appendChild(MI.el('span', {}, m.label)); l.appendChild(MI.el('span', { class: 'info', 'aria-hidden': 'true' }, 'i'));
-    b.appendChild(l);
+    const top = MI.el('div', { class: 'kpi-top' });
+    const ic = MI.el('span', { class: 'kpi-ic' }); ic.innerHTML = ICON_SVG[k]; // our own static icon markup
+    top.appendChild(ic); top.appendChild(MI.el('span', { class: 'kpi-l' }, m.label));
+    b.appendChild(top);
     b.appendChild(MI.el('div', { class: 'kpi-v' }, MI.fmt(v.value, m.format)));
     const d = MI.el('div', { class: 'kpi-d' });
-    d.appendChild(deltaSpan(v.value, v.yoy, m, 'vs last year'));
-    d.appendChild(deltaSpan(v.value, v.prev, m, 'vs last month'));
+    d.appendChild(deltaSpan(v.value, v.yoy, m, 'YoY'));
+    d.appendChild(deltaSpan(v.value, v.prev, m, 'MoM'));
     b.appendChild(d);
     const src = (spark && spark.series[k]) || (spark2 && spark2.series[k]);
     if (src) b.appendChild(MI.sparkline(src, 'var(--mi-accent)'));
@@ -410,6 +405,11 @@ async function renderRank() {
   });
 }
 
+function changeCell(d) {
+  const td = MI.el('td', { class: 'dc d-' + (d ? d.tone : 'neutral') });
+  td.appendChild(MI.el('span', {}, d ? d.text : '—'));
+  return td;
+}
 function renderTable() {
   const t = $('tbl'); t.textContent = '';
   $('tbl-sub').textContent = selLabel() + ' · ' + MI.monthLabel(state.period) + ', compared with ' + MI.monthLabel(SUM.prevPeriod) + ' and ' + MI.monthLabel(SUM.yoyPeriod);
@@ -424,9 +424,9 @@ function renderTable() {
     const name = MI.el('td'); name.appendChild(document.createTextNode(m.label)); name.appendChild(MI.el('span', { class: 'how' }, m.how)); tr.appendChild(name);
     tr.appendChild(MI.el('td', {}, MI.fmt(v.value, m.format)));
     tr.appendChild(MI.el('td', {}, MI.fmt(v.prev, m.format)));
-    const d1 = MI.delta(v.value, v.prev, m.format, m.good); tr.appendChild(MI.el('td', { class: 'd-' + (d1 ? d1.tone : 'neutral') }, d1 ? d1.text : '—'));
+    const d1 = MI.delta(v.value, v.prev, m.format, m.good); tr.appendChild(changeCell(d1));
     tr.appendChild(MI.el('td', {}, MI.fmt(v.yoy, m.format)));
-    const d2 = MI.delta(v.value, v.yoy, m.format, m.good); tr.appendChild(MI.el('td', { class: 'd-' + (d2 ? d2.tone : 'neutral') }, d2 ? d2.text : '—'));
+    const d2 = MI.delta(v.value, v.yoy, m.format, m.good); tr.appendChild(changeCell(d2));
     body.appendChild(tr);
   }
   t.appendChild(body);
@@ -474,10 +474,11 @@ $('act-share').onclick = async () => { await navigator.clipboard.writeText(locat
 $('act-print').onclick = () => window.print();
 $('act-embed').onclick = () => {
   const p = new URLSearchParams({ area: state.area, type: state.type, band: state.band, metric: state.metric });
-  if (BRAND && BRAND.site) p.set('site', BRAND.site);
+  const branded = ME && ME.embedBranding;
+  if (branded) p.set('agent', ME.publicId);
   const src = location.origin + '/embed?' + p;
-  const code = '<iframe src="' + src + '" title="' + OPT.metrics[state.metric].label.replace(/"/g, '') + ' – ' + selLabel().replace(/"/g, '') + '" width="100%" height="380" style="border:0;max-width:640px" loading="lazy"></iframe>';
-  openDialog('Embed this chart', 'Paste this into any website. It updates itself every month' + (BRAND ? ' and shows your branding.' : '.'), code, src);
+  const code = '<iframe src="' + src + '" title="' + OPT.metrics[state.metric].label.replace(/"/g, '') + ' – ' + selLabel().replace(/"/g, '') + '" width="100%" height="400" style="border:0;max-width:640px" loading="lazy"></iframe>';
+  openDialog('Embed this chart', 'Paste this into any website. Anyone can see it, it updates itself every month' + (branded ? ' and it shows your saved branding.' : '. Turn on branding for embeds in My branding to add your name and photo.'), code, src);
 };
 $('act-csv').onclick = () => {
   const rows = [['Metric', state.period, SUM.prevPeriod, SUM.yoyPeriod, 'How it is calculated']];
