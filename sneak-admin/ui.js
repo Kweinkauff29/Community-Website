@@ -19,19 +19,19 @@ export function renderAdminHtml(env = {}) {
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
     <style>
         :root {
-            --bg-base: #0f172a;
-            --bg-surface: #1e293b;
-            --bg-card: #1e293b;
-            --bg-input: #0f172a;
-            --border: #334155;
-            --border-focus: #3b82f6;
-            --text-main: #f8fafc;
-            --text-muted: #94a3b8;
-            --primary: #2563eb;
-            --primary-hover: #1d4ed8;
-            --success: #10b981;
-            --warning: #f59e0b;
-            --danger: #ef4444;
+            --bg-base: #f3f6fa;
+            --bg-surface: #ffffff;
+            --bg-card: #ffffff;
+            --bg-input: #f3f6fa;
+            --border: #d5e0ec;
+            --border-focus: #225ca0;
+            --text-main: #17283d;
+            --text-muted: #4d6078;
+            --primary: #225ca0;
+            --primary-hover: #194983;
+            --success: #147352;
+            --warning: #875015;
+            --danger: #b53442;
             --font: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
             --font-mono: 'JetBrains Mono', monospace;
         }
@@ -61,7 +61,7 @@ export function renderAdminHtml(env = {}) {
             gap: 0.75rem;
             font-weight: 700;
             font-size: 1.125rem;
-            color: #fff;
+            color: var(--text-main);
         }
 
         .badge-env {
@@ -69,8 +69,8 @@ export function renderAdminHtml(env = {}) {
             font-weight: 600;
             text-transform: uppercase;
             padding: 0.2rem 0.5rem;
-            background: #1e3a8a;
-            color: #93c5fd;
+            background: #e9f0f9;
+            color: #2b4e75;
             border-radius: 4px;
         }
 
@@ -83,12 +83,16 @@ export function renderAdminHtml(env = {}) {
         .nav-link {
             color: var(--text-muted);
             text-decoration: none;
+            background: none;
+            border: 0;
+            padding: .4rem .5rem;
+            font-family: inherit;
             font-size: 0.875rem;
             font-weight: 500;
             cursor: pointer;
             transition: color 0.15s;
         }
-        .nav-link.active, .nav-link:hover { color: #fff; }
+        .nav-link.active, .nav-link:hover { color: var(--primary); background: #edf4fc; border-radius: 6px; }
 
         .btn {
             display: inline-flex;
@@ -107,7 +111,7 @@ export function renderAdminHtml(env = {}) {
         .btn-primary:hover { background: var(--primary-hover); }
         .btn-secondary { background: #334155; color: #fff; }
         .btn-secondary:hover { background: #475569; }
-        .btn-danger { background: rgba(239, 68, 68, 0.2); color: #fca5a5; border-color: rgba(239, 68, 68, 0.3); }
+        .btn-danger { background: rgba(239, 68, 68, 0.2); color: #a0303c; border-color: rgba(239, 68, 68, 0.3); }
         .btn-danger:hover { background: var(--danger); color: #fff; }
         .btn-sm { padding: 0.25rem 0.625rem; font-size: 0.75rem; }
 
@@ -143,7 +147,7 @@ export function renderAdminHtml(env = {}) {
         .card-stat .val {
             font-size: 1.75rem;
             font-weight: 700;
-            color: #fff;
+            color: var(--text-main);
         }
         .card-stat .sub {
             font-size: 0.75rem;
@@ -165,7 +169,7 @@ export function renderAdminHtml(env = {}) {
         }
 
         th {
-            background: rgba(15, 23, 42, 0.6);
+            background: #edf3fa;
             color: var(--text-muted);
             font-weight: 600;
             padding: 0.75rem 1rem;
@@ -175,11 +179,11 @@ export function renderAdminHtml(env = {}) {
         td {
             padding: 0.875rem 1rem;
             border-bottom: 1px solid var(--border);
-            color: #e2e8f0;
+            color: var(--text-main);
         }
 
         tr:hover td {
-            background: rgba(51, 65, 85, 0.3);
+            background: #f3f7fc;
         }
 
         .badge {
@@ -190,11 +194,11 @@ export function renderAdminHtml(env = {}) {
             font-weight: 600;
             text-transform: uppercase;
         }
-        .badge-active { background: rgba(16, 185, 129, 0.2); color: #6ee7b7; border: 1px solid rgba(16, 185, 129, 0.3); }
-        .badge-suspended { background: rgba(239, 68, 68, 0.2); color: #fca5a5; border: 1px solid rgba(239, 68, 68, 0.3); }
-        .badge-market { background: rgba(59, 130, 246, 0.2); color: #93c5fd; }
-        .badge-agent { background: rgba(168, 85, 247, 0.2); color: #d8b4fe; }
-        .badge-office { background: rgba(245, 158, 11, 0.2); color: #fde68a; }
+        .badge-active { background: rgba(16, 185, 129, 0.2); color: #146049; border: 1px solid rgba(16, 185, 129, 0.3); }
+        .badge-suspended { background: rgba(239, 68, 68, 0.2); color: #a0303c; border: 1px solid rgba(239, 68, 68, 0.3); }
+        .badge-market { background: rgba(59, 130, 246, 0.2); color: #24578b; }
+        .badge-agent { background: rgba(168, 85, 247, 0.2); color: #674295; }
+        .badge-office { background: rgba(245, 158, 11, 0.2); color: #805415; }
 
         .modal-backdrop {
             position: fixed;
@@ -231,7 +235,7 @@ export function renderAdminHtml(env = {}) {
             width: 100%;
             background: var(--bg-input);
             border: 1px solid var(--border);
-            color: #fff;
+            color: var(--text-main);
             padding: 0.5rem 0.75rem;
             font-size: 0.875rem;
             border-radius: 6px;
@@ -276,17 +280,26 @@ export function renderAdminHtml(env = {}) {
         .progress-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(145px,1fr)); gap:.6rem; }
         .progress-step { border:1px solid var(--border); border-radius:7px; padding:.7rem; }
         .progress-step strong { display:block; font-size:.72rem; text-transform:uppercase; color:var(--text-muted); margin-bottom:.25rem; }
-        .status-ready { color:#6ee7b7; }
-        .status-blocked { color:#fca5a5; }
+        .status-ready { color:#146049; }
+        .status-blocked { color:#a0303c; }
         .blocker-list { display:grid; gap:.5rem; margin-top:.75rem; }
         .blocker { border-left:3px solid var(--danger); background:rgba(239,68,68,.08); padding:.65rem .75rem; font-size:.82rem; }
         .field-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:.8rem; }
         .wizard-step { border-top:1px solid var(--border); padding-top:1rem; margin-top:1rem; }
         .wizard-step h4 { margin-bottom:.7rem; }
-        .toast { position:fixed; right:1rem; bottom:1rem; z-index:1200; background:#0f172a; border:1px solid var(--border); padding:.8rem 1rem; border-radius:7px; max-width:360px; }
+        .toast { position:fixed; right:1rem; bottom:1rem; z-index:1200; background:var(--bg-surface); border:1px solid var(--border); padding:.8rem 1rem; border-radius:7px; max-width:360px; }
         .audit-list { display:grid; gap:.5rem; max-height:360px; overflow:auto; }
         .audit-item { border-bottom:1px solid var(--border); padding:.55rem 0; font-size:.8rem; }
         .actions { display:flex; gap:.5rem; flex-wrap:wrap; }
+        .staff-start { margin-bottom: 1.35rem; background: linear-gradient(135deg,#fff,#edf4fc); }
+        .staff-start h1 { font-size: clamp(1.5rem,4vw,2.4rem); letter-spacing: -.035em; }
+        .staff-start p { color: var(--text-muted); margin: .35rem 0 1rem; }
+        .staff-actions { display: flex; flex-wrap: wrap; gap: .6rem; }
+        .card-stat { border-top: 3px solid #225ca0; }
+        .card-stat:nth-child(2) { border-top-color: #147352; }
+        .card-stat:nth-child(3) { border-top-color: #7854a0; }
+        .card-stat:nth-child(4) { border-top-color: #875015; }
+        .nav-link:focus-visible, .btn:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
         @media (max-width: 760px) {
             header { align-items:flex-start; gap:.8rem; flex-direction:column; padding:.75rem; }
             .nav-links { gap:.7rem; flex-wrap:wrap; width:100%; }
@@ -304,14 +317,14 @@ export function renderAdminHtml(env = {}) {
 <body>
     <header>
         <div class="brand-logo">
-            <span>⚡ CCOR IDX Plug-in</span>
+            <span>CCOR IDX</span>
             <span class="badge-env">${envBadge}</span>
         </div>
-        <nav class="nav-links" id="mainNav" style="display: none;">
-            <a class="nav-link active" onclick="showView('dashboard')">Dashboard</a>
-            <a class="nav-link" onclick="showView('accounts')">Accounts</a>
-            <a class="nav-link" onclick="showView('readiness')">Launch Readiness</a>
-            <a class="nav-link" onclick="openOnboardModal()">+ Provision Member</a>
+        <nav class="nav-links" id="mainNav" aria-label="Staff workspace" style="display: none;">
+            <button type="button" class="nav-link active" data-view="dashboard" onclick="showView('dashboard')">Dashboard</button>
+            <button type="button" class="nav-link" data-view="accounts" onclick="showView('accounts')">Accounts</button>
+            <button type="button" class="nav-link" data-view="readiness" onclick="showView('readiness')">Launch Readiness</button>
+            <button type="button" class="nav-link" onclick="openOnboardModal()">Add member</button>
             <button class="btn btn-secondary btn-sm" onclick="logout()">Sign Out</button>
         </nav>
     </header>
@@ -414,7 +427,12 @@ export function renderAdminHtml(env = {}) {
         }
 
         async function showView(viewName) {
-            document.querySelectorAll('.nav-link').forEach(l => l.classList.remove('active'));
+            document.querySelectorAll('#mainNav [data-view]').forEach(link => {
+                const current = link.dataset.view === viewName;
+                link.classList.toggle('active', current);
+                if (current) link.setAttribute('aria-current','page');
+                else link.removeAttribute('aria-current');
+            });
             if (viewName === 'dashboard') {
                 const revision = enterView('dashboard');
                 const data = await api('/dashboard');
@@ -441,6 +459,14 @@ export function renderAdminHtml(env = {}) {
 
         function renderDashboard(data) {
             document.getElementById('app').innerHTML = \`
+                <section class="card staff-start">
+                    <h1>IDX administration</h1>
+                    <p>Manage member access, review site readiness, and monitor MLS inventory.</p>
+                    <div class="staff-actions">
+                        <button class="btn btn-primary" onclick="showView('accounts')">Manage accounts</button>
+                        <button class="btn btn-secondary" onclick="showView('readiness')">Review launch readiness</button>
+                    </div>
+                </section>
                 <div class="grid-stats">
                     <div class="card card-stat">
                         <h4>Total Accounts</h4>
@@ -491,10 +517,10 @@ export function renderAdminHtml(env = {}) {
                             <tbody>
                                 \${(data.recentAudit || []).map(a => \`
                                     <tr>
-                                        <td><strong>\${a.action}</strong></td>
-                                        <td>\${a.entity_type} (\${a.entity_id})</td>
-                                        <td>\${a.summary}</td>
-                                        <td style="color: var(--text-muted); font-size: 0.75rem;">\${a.created_at}</td>
+                                        <td><strong>\${escapeHtml(a.action)}</strong></td>
+                                        <td>\${escapeHtml(a.entity_type)} (\${escapeHtml(a.entity_id)})</td>
+                                        <td>\${escapeHtml(a.summary)}</td>
+                                        <td style="color: var(--text-muted); font-size: 0.75rem;">\${escapeHtml(a.created_at)}</td>
                                     </tr>
                                 \`).join('')}
                             </tbody>
@@ -574,7 +600,7 @@ export function renderAdminHtml(env = {}) {
                         <h4 style="font-size: 0.875rem; margin: 1rem 0 0.5rem 0;">Authorized Domains</h4>
                         <div style="display: flex; gap: 0.5rem; flex-wrap: wrap; margin-bottom: 1rem;">
                             \${(site.domains || []).map(d => \`
-                                <span class="badge" style="background: #1e293b; border: 1px solid var(--border); font-size: 0.8125rem;">
+                                <span class="badge" style="background: #edf3fa; border: 1px solid var(--border); font-size: 0.8125rem;">
                                     \${d.domain} (\${d.status})
                                     <span style="color: var(--danger); cursor: pointer; margin-left: 0.5rem;" onclick="deleteDomain('\${d.id}', '\${acc.id}')">×</span>
                                 </span>
@@ -823,7 +849,7 @@ export function renderAdminHtml(env = {}) {
                     <section class="card" style="grid-column: 1 / -1;"><div class="section-title"><div><h3 style="margin:0;">Responsive Embed Code Generator & Presets</h3><p class="muted" style="margin:4px 0 0 0;">Select a preset or customize preferred agents, pinned listings, and landing page parameters.</p></div><span class="badge badge-active">\${escapeHtml(site.embed?.embedBuild || '2026.09.25.3')}</span></div>
                     <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; margin: 1.2rem 0; background: #0b1523; padding: 16px; border-radius: 8px; border: 1px solid var(--border);">
                         <div class="form-group" style="margin:0;">
-                            <label style="font-weight:600; color:#fff;">Widget Preset</label>
+                            <label style="font-weight:600; color:var(--text-main);">Widget Preset</label>
                             <select id="adminEmbedType" class="form-control" onchange="updateAdminSnippet('\${escapeHtml(site.site_key)}')">
                                 <option value="featured_agent">⭐ Featured Agent Listings (With Headshot Avatar)</option>
                                 <option value="pinned_listings">📌 Pinned Agent Listings (Pin Preferred Agents First)</option>
@@ -834,27 +860,27 @@ export function renderAdminHtml(env = {}) {
                                 <option value="open_houses">📅 Open Houses Showcase</option>
                                 <option value="search_bar">⚡ Quick Search Bar (With Heading & Redirect)</option>
                             </select>
-                            <p id="adminEmbedTypeDesc" style="font-size:0.75rem; color:#94a3b8; margin:6px 0 0 0;">Hero/featured section showcasing participant agent listings with headshot avatar and search bar.</p>
+                            <p id="adminEmbedTypeDesc" style="font-size:0.75rem; color:var(--text-muted); margin:6px 0 0 0;">Hero/featured section showcasing participant agent listings with headshot avatar and search bar.</p>
                         </div>
                         <div class="form-group" id="adminPinAgentGroup" style="margin:0;">
-                            <label style="font-weight:600; color:#fff;">Agent MLS ID(s)</label>
+                            <label style="font-weight:600; color:var(--text-main);">Agent MLS ID(s)</label>
                             <input type="text" id="adminPinAgent" class="form-control" value="\${escapeHtml(acc.agent_mls_id || '')}" placeholder="e.g. 633942, C3242021" oninput="updateAdminSnippet('\${escapeHtml(site.site_key)}')">
-                            <p style="font-size:0.75rem; color:#94a3b8; margin:6px 0 0 0;">The listing grid shows only these agents. Full search pins them before other results.</p>
+                            <p style="font-size:0.75rem; color:var(--text-muted); margin:6px 0 0 0;">The listing grid shows only these agents. Full search pins them before other results.</p>
                         </div>
                         <div class="form-group" id="adminPinListingsGroup" style="margin:0;">
-                            <label style="font-weight:600; color:#fff;">Pin Specific Listing Key(s)</label>
+                            <label style="font-weight:600; color:var(--text-main);">Pin Specific Listing Key(s)</label>
                             <input type="text" id="adminPinListings" class="form-control" placeholder="e.g. 224012345, 224098765" oninput="updateAdminSnippet('\${escapeHtml(site.site_key)}')">
-                            <p style="font-size:0.75rem; color:#94a3b8; margin:6px 0 0 0;">Specific listing keys pinned to the very top in exact priority sequence.</p>
+                            <p style="font-size:0.75rem; color:var(--text-muted); margin:6px 0 0 0;">Specific listing keys pinned to the very top in exact priority sequence.</p>
                         </div>
                         <div class="form-group" id="adminHeadingGroup" style="margin:0; display:none;">
-                            <label style="font-weight:600; color:#fff;">Custom Search Heading</label>
+                            <label style="font-weight:600; color:var(--text-main);">Custom Search Heading</label>
                             <input type="text" id="adminCustomHeading" class="form-control" value="Find Your Southwest Florida Dream Home" placeholder="e.g. Find Your Southwest Florida Dream Home" oninput="updateAdminSnippet('\${escapeHtml(site.site_key)}')">
-                            <p style="font-size:0.75rem; color:#94a3b8; margin:6px 0 0 0;">Custom headline displayed directly above the quick search bar.</p>
+                            <p style="font-size:0.75rem; color:var(--text-muted); margin:6px 0 0 0;">Custom headline displayed directly above the quick search bar.</p>
                         </div>
                         <div class="form-group" id="adminRedirectGroup" style="margin:0; display:none;">
-                            <label style="font-weight:600; color:#fff;">Target Search Redirect URL</label>
+                            <label style="font-weight:600; color:var(--text-main);">Target Search Redirect URL</label>
                             <input type="text" id="adminRedirectUrl" class="form-control" value="\${escapeHtml(site.embed?.searchRedirectUrl || '/quick-search')}" placeholder="https://your-website.com/quick-search" oninput="updateAdminSnippet('\${escapeHtml(site.site_key)}')">
-                            <p style="font-size:0.75rem; color:#94a3b8; margin:6px 0 0 0;">Destination search page where queries redirect with filtered parameters.</p>
+                            <p style="font-size:0.75rem; color:var(--text-muted); margin:6px 0 0 0;">Destination search page where queries redirect with filtered parameters.</p>
                         </div>
                     </div>
                     <p class="muted" style="margin-bottom:0.5rem;">Copy and paste the snippet below into the member's website (WordPress, Beaver Builder, Wix, etc.):</p>

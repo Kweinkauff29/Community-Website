@@ -25,21 +25,21 @@ export function renderMemberUI() {
     <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
     <style>
         :root {
-            --bg-base: #0a0e17;
-            --bg-surface: #111827;
-            --bg-surface-elevated: #1f2937;
-            --bg-surface-highlight: #374151;
-            --border-subtle: #1f2937;
-            --border-strong: #374151;
-            --text-primary: #f9fafb;
-            --text-secondary: #9ca3af;
-            --text-muted: #6b7280;
-            --accent-primary: #3b82f6;
-            --accent-hover: #2563eb;
+            --bg-base: #f3f6fa;
+            --bg-surface: #ffffff;
+            --bg-surface-elevated: #edf3fa;
+            --bg-surface-highlight: #cdd8e7;
+            --border-subtle: #e7edf5;
+            --border-strong: #cdd8e7;
+            --text-primary: #17283d;
+            --text-secondary: #435770;
+            --text-muted: #536781;
+            --accent-primary: #225ca0;
+            --accent-hover: #194983;
             --accent-glow: rgba(59, 130, 246, 0.15);
-            --success: #10b981;
-            --warning: #f59e0b;
-            --danger: #ef4444;
+            --success: #147352;
+            --warning: #875015;
+            --danger: #b53442;
             --purple: #8b5cf6;
             --radius-sm: 6px;
             --radius-md: 8px;
@@ -325,7 +325,9 @@ export function renderMemberUI() {
         @media (max-width: 768px) {
             .app-container { flex-direction: column; }
             .sidebar { width: 100%; border-right: none; border-bottom: 1px solid var(--border-subtle); }
-            .sidebar-nav { flex-direction: row; overflow-x: auto; padding: 10px; }
+            .sidebar-nav { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); overflow:visible; padding:10px; }
+            .sidebar-nav .idx-site-settings { grid-column:1/-1; }
+            .sidebar-nav .nav-item { white-space:normal; }
             .grid-cards { grid-template-columns: 1fr; }
             .modal-overlay { padding: 8px; }
             .modal-card { max-height: calc(100vh - 16px); max-height: calc(100dvh - 16px); padding: 0; }
@@ -374,8 +376,8 @@ export function renderMemberUI() {
                 <span class="brand-badge">CCOR IDX</span>
                 <span style="font-weight: 700; font-size: 0.95rem;">Member Portal</span>
             </div>
-            <nav class="sidebar-nav">
-                <button type="button" class="nav-item active" data-tab="overview" onclick="switchTab('overview')">Home</button>
+            <nav class="sidebar-nav" aria-label="Member workspace">
+                <button type="button" class="nav-item active" data-tab="overview" aria-current="page" onclick="switchTab('overview')">Home</button>
                 <button type="button" class="nav-item" data-tab="listing-pages" onclick="switchTab('listing-pages')">Listing pages &amp; analytics</button>
                 <button type="button" class="nav-item" data-tab="clients" onclick="switchTab('clients')">Clients</button>
                 <button type="button" class="nav-item" data-tab="contacts" onclick="switchTab('contacts')">Contacts & Email</button>
@@ -407,11 +409,12 @@ export function renderMemberUI() {
                         <h1>Your IDX workspace</h1>
                         <p>Publish a listing, follow up with buyers, or add property search to your website.</p>
                         <div class="idx-launch">
-                            <button class="btn btn-primary" onclick="switchTab('listing-pages')">Listing pages &amp; analytics</button>
-                            <button class="btn btn-secondary" onclick="switchTab('contacts')">Contacts &amp; inquiries</button>
-                            <button class="btn btn-secondary" onclick="switchTab('embed')">Website integrations</button>
+                            <button class="idx-workspace-link" onclick="switchTab('listing-pages')"><strong>Listing pages &amp; analytics</strong><span>Publish property pages and track their activity</span></button>
+                            <button class="idx-workspace-link" onclick="switchTab('contacts')"><strong>Contacts &amp; inquiries</strong><span>See who’s looking and follow up</span></button>
+                            <button class="idx-workspace-link" onclick="switchTab('embed')"><strong>Website integrations</strong><span>Connect search and listing widgets</span></button>
                         </div>
                     </section>
+                    <h2 class="idx-section-title">Account activity</h2>
                     <div class="grid-cards">
                         <div class="stat-card">
                             <div class="stat-label">Registered Clients</div>
@@ -1049,7 +1052,7 @@ export function renderMemberUI() {
                 memberServingHost = data.embed.servingHost;
             }
 
-            const scriptUrl = memberServingHost + '/embed.js?v=2026.12.03.4';
+            const scriptUrl = memberServingHost + '/embed.js?v=2026.12.03.5';
             if (data.embed?.searchRedirectUrl) document.getElementById('builderRedirect').value = data.embed.searchRedirectUrl;
             if (data.embed?.snippets) {
                 document.getElementById('embedSearchCode').innerText = data.embed.snippets.search?.htmlSnippet || '';
@@ -1128,7 +1131,7 @@ export function renderMemberUI() {
             const pinAgents = document.getElementById('builderPinAgents')?.value?.trim();
             const pinListings = document.getElementById('builderPinListings')?.value?.trim();
 
-            const scriptUrl = memberServingHost + '/embed.js?v=2026.12.03.4';
+            const scriptUrl = memberServingHost + '/embed.js?v=2026.12.03.5';
             const containerId = wType === 'lead-capture' ? 'sneak-idx-contact' : wType === 'grid' ? 'sneak-idx-grid' : wType === 'quick-search' ? 'sneak-idx-search-bar' : 'sneak-idx-' + (wType === 'featured' ? 'featured' : (wType === 'openhouses' ? 'open-houses' : (wType === 'landing' ? 'landing' : 'search')));
 
             let dataAttrs = 'data-site="' + escapeHtml(memberSiteKey) + '" data-widget="search" data-target="#' + containerId + '"';
@@ -1206,12 +1209,16 @@ export function renderMemberUI() {
 
         function switchTab(tabId) {
             document.querySelectorAll('.tab-pane').forEach(p => p.style.display = 'none');
-            document.querySelectorAll('.nav-item').forEach(i => i.classList.remove('active'));
+            document.querySelectorAll('.nav-item').forEach(i => {
+                i.classList.remove('active');
+                i.removeAttribute('aria-current');
+            });
             const targetPane = document.getElementById('tab-' + tabId);
             if (targetPane) targetPane.style.display = 'block';
             const nav = document.querySelector('.nav-item[data-tab="' + tabId + '"]');
             if (nav) {
                 nav.classList.add('active');
+                nav.setAttribute('aria-current','page');
                 const group = nav.closest('details');
                 if (group) group.open = true;
             }

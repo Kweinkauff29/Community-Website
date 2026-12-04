@@ -27,21 +27,33 @@ export const listingPagesMarkup = `
         <div id="lpPages"></div></div>
 </section>
 <style>
-.idx-start{margin-bottom:22px}
+.idx-start{margin-bottom:22px;background:linear-gradient(135deg,#fff,#eef4fb);border-color:#d6e2f0}
 .idx-start h1{font-size:clamp(1.65rem,4vw,2.7rem);margin:0 0 4px}
 .idx-launch{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:10px;margin-top:16px}
-.idx-launch button{text-align:left;min-height:52px;justify-content:flex-start}
+.idx-workspace-link{display:grid;gap:5px;align-content:start;text-align:left;min-height:92px;padding:15px;font:inherit;color:var(--text-primary);background:white;border:1px solid var(--border-strong);border-radius:10px;cursor:pointer}
+.idx-workspace-link:hover{border-color:var(--accent-primary);background:#f7fbff}
+.idx-workspace-link strong{color:var(--accent-primary)}
+.idx-workspace-link span{font-size:.82rem;color:var(--text-secondary)}
+.idx-section-title{font-size:1rem;margin:0 0 10px}
 #lpCreate{display:flex;flex-wrap:wrap;gap:12px;align-items:end}
 #lpCreate[hidden],#lpDashboard[hidden]{display:none}
 #lpCreate label{flex:1 1 180px;min-width:0}
 #lpCreate input,#lpCreate select,#lpSite,#lpFilter{display:block;width:100%;margin:4px 0}
-#lpTotals{margin:18px 0 8px}
+#lpTotals{margin:18px 0 8px;grid-template-columns:repeat(3,minmax(0,1fr))}
+.lp-metric{cursor:pointer;text-align:left;font:inherit;color:inherit;min-width:0;border-top:3px solid var(--metric-color)}
+.lp-metric[aria-pressed="true"]{outline:2px solid var(--metric-color);outline-offset:-2px}
+.lp-metric:focus-visible{outline:3px solid var(--accent-primary)}
+.lp-views{--metric-color:#225ca0}.lp-shares{--metric-color:#7854a0}.lp-inquiries{--metric-color:#16765a}
+@media(max-width:420px){#lpTotals{gap:5px}#lpTotals .stat-card{padding:8px 5px}#lpTotals .stat-label{font-size:.64rem}#lpTotals .stat-val{font-size:1.2rem}}
 .lp-row{padding:16px 0;border-top:1px solid var(--border-subtle);overflow-wrap:anywhere}
 .lp-row strong,.lp-row small{display:block}
 .lp-actions{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}
 .lp-trend{margin:12px 0 16px}
-.lp-bars{display:flex;gap:3px;align-items:end;height:82px;background:var(--bg-surface-elevated);border-bottom:1px solid var(--border-strong);border-radius:6px;padding:8px 6px 0}
-.lp-bars span{flex:1;background:var(--accent-primary);min-width:0;border-radius:3px 3px 0 0}
+.lp-bars{display:flex;gap:4px;align-items:end;height:130px;background:var(--bg-surface-elevated);border-bottom:1px solid var(--border-strong);border-radius:6px;padding:8px 6px 0}
+.lp-bars span{flex:1;background:var(--metric-color,var(--accent-primary));min-width:0;border-radius:3px 3px 0 0}
+.lp-axis{display:flex;justify-content:space-between;font-size:.75rem;color:var(--text-secondary);margin-top:4px}
+#lpDashboard label{color:var(--text-secondary);font-size:.85rem}
+#lpDashboard summary{cursor:pointer;font-weight:700;color:var(--accent-primary)}
 .lp-note,.lp-row small{color:var(--text-secondary)}
 .lp-dns{width:100%;font:inherit;padding:8px;margin:6px 0;background:var(--bg-surface);color:var(--text-primary);border:1px solid var(--border-strong);border-radius:6px}
 </style>`;
@@ -53,6 +65,7 @@ export const listingPagesScript = `
  const form = node('Create'), listing = node('Listing'), slug = node('Slug'), message = node('Message');
  const endpoint = '/api/member/listing-pages';
  let data, requestId = 0;
+ let activeMetric = 0;
  function params() {
   const p = new URLSearchParams({days:days.value,q:node('Search').value});
   if(site.value) p.set('site',site.value);
@@ -97,22 +110,33 @@ export const listingPagesScript = `
   for(const row of data.inquiries) if(include(row.page_id) && byDay[row.day]) byDay[row.day][2]+=row.count;
   Object.values(byDay).forEach(values=>values.forEach((value,i)=>totals[i]+=value));
   const labels = ['Views','Shares','Inquiries'];
-  node('Totals').replaceChildren(...labels.map((label,i)=>{
-   const card = element('div',null,'stat-card');
-   card.append(element('div',label,'stat-label'),element('div',totals[i].toLocaleString(),'stat-val'));
-   return card;
-  }));
   const activity=Object.entries(byDay);
-  const max=Math.max(1,...activity.map(([,values])=>values[0]));
-  const bars=element('div',null,'lp-bars');
-  bars.setAttribute('aria-hidden','true');
-  for(const [day,values] of activity) {
-   const bar=element('span');
-   bar.title=day+' · '+values[0]+' views';
-   bar.style.height=(values[0] ? Math.max(4,values[0]/max*100) : 0)+'%';
-   bars.append(bar);
+  const metrics=['lp-views','lp-shares','lp-inquiries'];
+  const cards = labels.map((label,i)=>{
+   const card=element('button',null,'stat-card lp-metric '+metrics[i]);
+   card.type='button';
+   card.append(element('div',label,'stat-label'),element('div',totals[i].toLocaleString(),'stat-val'));
+   card.onclick=()=>{activeMetric=i;paintTrend();};
+   return card;
+  });
+  node('Totals').replaceChildren(...cards);
+  function paintTrend() {
+   cards.forEach((card,i)=>card.setAttribute('aria-pressed',String(i===activeMetric)));
+   const max=Math.max(1,...activity.map(([,values])=>values[activeMetric]));
+   const bars=element('div',null,'lp-bars '+metrics[activeMetric]);
+   bars.setAttribute('aria-hidden','true');
+   for(const [day,values] of activity) {
+    const bar=element('span');
+    const value=values[activeMetric];
+    bar.title=day+' · '+value+' '+labels[activeMetric].toLowerCase();
+    bar.style.height=(value ? Math.max(4,value/max*100) : 0)+'%';
+    bars.append(bar);
+   }
+   const axis=element('div',null,'lp-axis');
+   axis.append(element('span',activity[0][0]),element('span',activity.at(-1)[0]));
+   node('Trend').replaceChildren(element('strong','Daily '+labels[activeMetric].toLowerCase()),bars,axis);
   }
-  node('Trend').replaceChildren(element('strong','Daily views'),bars);
+  paintTrend();
   const table=element('table',null,'table');
   const head=table.createTHead().insertRow();
   ['Date (UTC)',...labels].forEach(label=>head.append(element('th',label)));

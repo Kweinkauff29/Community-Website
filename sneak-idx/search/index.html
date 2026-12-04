@@ -3092,6 +3092,26 @@
       body.idx-detail-flow .detail-gallery-shell { border-radius: 0; }
     }
 
+    /* Search tools remain visible at narrow widths instead of sliding out of view. */
+    .filters-container { background:#f7faff; border-bottom:1px solid #dce6f2; }
+    .filters-outer { gap:9px; }
+    .filters-row-secondary { display:flex; flex-wrap:wrap; overflow:visible; }
+    .search-input-wrap input { min-height:44px; border-radius:10px; }
+    .property-pills-container { background:#e9f0f8; border-radius:10px; }
+    .pill-btn, .filter-dropdown-btn, .more-filters-btn, .save-search-btn { border-radius:8px; }
+    .filter-dropdown-panel { max-width:calc(100vw - 20px); }
+    .results-count { color:#415773; }
+    .results-count span:last-child { background:#e8f1fb; border-radius:8px; padding:5px 9px; }
+    .listings-section .listing-card { border:1px solid #dce6f2; }
+    .listings-section .listing-card:focus-within { outline:2px solid var(--accent); outline-offset:1px; }
+    @media(max-width:640px) {
+      .search-input-wrap { min-width:0; }
+      .property-pills-container { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); }
+      .filters-row-secondary { gap:6px; }
+      .filters-row-secondary button { min-height:36px; }
+      .results-count { margin-left:0; }
+    }
+
     /* Showcase presentation: shared by copied embeds and the Focus homepage. */
     body.layout-grid-showcase { height: auto; overflow: visible; background: #fff; }
     body.layout-grid-showcase .filters-container,
@@ -3124,7 +3144,7 @@
   </style>
 </head>
 
-<body data-ui-build="2026.12.03.4">
+<body data-ui-build="2026.12.03.5">
 
   <!-- Loading Overlay -->
   <div class="loading-overlay" id="loadingOverlay" style="display:none">
@@ -3157,18 +3177,18 @@
   </div>
 
   <!-- Primary Filter Container -->
-  <div class="filters-container">
+  <div class="filters-container" role="region" aria-label="Property search tools">
     <div class="filters-outer">
       
       <!-- Top Row: Unified Search + Property Category Navigation -->
       <div class="filters-row-primary">
         <div class="search-input-wrap">
           <i class="fas fa-search search-icon"></i>
-          <input type="text" id="searchInput" placeholder="Address, City, ZIP, Subdivision, MLS #...">
+          <input type="text" id="searchInput" aria-label="Search by address, city, ZIP code, subdivision, or MLS number" placeholder="City, ZIP, address, or MLS number">
           <button class="search-clear-btn" id="searchClearBtn">&times;</button>
         </div>
 
-        <div class="property-pills-container" id="propertyTypePills">
+        <div class="property-pills-container" id="propertyTypePills" role="group" aria-label="Listing category">
           <button class="pill-btn active" data-type="sale"><i class="fas fa-home"></i> For Sale</button>
           <button class="pill-btn" data-type="rental"><i class="fas fa-key"></i> Rental</button>
           <button class="pill-btn" data-type="commercial"><i class="fas fa-building"></i> Commercial</button>
@@ -3286,7 +3306,7 @@
         <!-- Live Results Count -->
         <div class="results-count">
           <span class="loading-indicator" id="listLoader"><i class="fas fa-spinner fa-spin"></i></span>
-          <span id="resultsCount">Loading listings...</span>
+          <span id="resultsCount" role="status">Loading listings...</span>
         </div>
       </div>
     </div>
@@ -3872,7 +3892,7 @@
   <!-- CCOR IDX Plug-in Application Logic -->
   <script>
     // Telemetry & Build Identifier
-        const CCOR_IDX_UI_BUILD = '2026.12.03.4';
+        const CCOR_IDX_UI_BUILD = '2026.12.03.5';
     console.log('[CCOR IDX Plug-in] UI build:', CCOR_IDX_UI_BUILD);
 
     // XSS Hardening & URL Sanitization Helpers (Phase 7.3C1A)
@@ -4435,6 +4455,7 @@
       // Initialize Active Property Type Pill
       document.querySelectorAll('#propertyTypePills .pill-btn').forEach(b => {
         b.classList.toggle('active', b.dataset.type === currentPropertyType);
+        b.setAttribute('aria-pressed',String(b.dataset.type === currentPropertyType));
       });
       syncToolbarWithCategory();
 
@@ -5149,6 +5170,7 @@
       currentPropertyType = type;
       document.querySelectorAll('#propertyTypePills .pill-btn').forEach(b => {
         b.classList.toggle('active', b.dataset.type === type);
+        b.setAttribute('aria-pressed',String(b.dataset.type === type));
       });
 
       // Clear category-incompatible filters
@@ -7337,7 +7359,7 @@
         panel.classList.add('open');
         const rect = btn.getBoundingClientRect();
         panel.style.top = (rect.bottom + 6) + 'px';
-        panel.style.left = Math.min(rect.left, window.innerWidth - 300) + 'px';
+        panel.style.left = Math.max(10, Math.min(rect.left, window.innerWidth - panel.offsetWidth - 10)) + 'px';
       }
     }
 
@@ -7815,6 +7837,7 @@
         currentPropertyType = s.propertyType;
         document.querySelectorAll('#propertyTypePills .pill-btn').forEach(b => {
           b.classList.toggle('active', b.dataset.type === currentPropertyType);
+        b.setAttribute('aria-pressed',String(b.dataset.type === currentPropertyType));
         });
         syncToolbarWithCategory();
       }
