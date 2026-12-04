@@ -4455,7 +4455,7 @@
 
     function initMap() {
       suppressViewportSearch = true;
-      map = L.map('map').setView([26.34, -81.78], 11);
+      map = L.map('map', {trackResize:false}).setView([26.34, -81.78], 11);
       L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
         attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
         maxZoom: 19
@@ -5711,7 +5711,7 @@
       // Initial fit once on first page load (if not in radius mode)
       if (!hasInitialMapFit && markers.length > 0 && spatialState.mode !== 'radius') {
         suppressViewportSearch = true;
-        map.fitBounds(markerCluster.getBounds().pad(0.1));
+        map.fitBounds(markerCluster.getBounds().pad(0.1), {animate:false});
         hasInitialMapFit = true;
         setTimeout(() => {
           suppressViewportSearch = false;
@@ -5772,6 +5772,7 @@
 
       async function changePage(page) {
         if (page < 1 || page > pagination.totalPages) return;
+        clearTimeout(mapMoveDebounceTimer);
         await fetchListings(page, Boolean(currentViewportBounds && spatialState.mode !== 'radius'));
         if (compactPageSize && !document.body.classList.contains('idx-detail-flow')) {
           document.getElementById('listingsGrid').scrollIntoView({block:'start'});
