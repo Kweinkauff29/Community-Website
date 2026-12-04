@@ -107,21 +107,24 @@ async function readPage(input, origin) {
         return { links: [...links] };
     }
     if (!/html/i.test(input.type)) return { links: [] };
-    let title = '', main = '', body = '', isMain = false, noindex = input.noindex;
+    let title = '', description = '', main = '', body = '', isMain = false, noindex = input.noindex;
     const rewriter = new HTMLRewriter()
         .on('script, style, header, footer, nav, aside, noscript, template, [hidden]', { element(el) { el.remove(); } })
         .on('meta[name="robots"], meta[name="CCOR-IDX-Assistant"]', {
             element(el) { if (/\bnoindex\b/i.test(el.getAttribute('content') || '')) noindex = true; }
         })
+        .on('meta[name="description"]', { element(el) { description = el.getAttribute('content') || ''; } })
         .on('title', { text(part) { title += part.text; } })
         .on('a[href]', { element(el) { add(el.getAttribute('href')); } })
         .on('main', { element() { isMain = true; }, text(part) { if (main.length < 20000) main += part.text; } })
         .on('body', { text(part) { if (body.length < 20000) body += part.text; } });
     await rewriter.transform(new Response(input.text, {headers:{'Content-Type':'text/html; charset=utf-8'}})).text();
-    const content = flatten(isMain ? main : body).slice(0, 14000);
+    const pageText = flatten(isMain ? main : body);
+    // Listing-search shells often publish their searchable description in metadata.
+    const content = (pageText.length < 100 ? flatten(description + ' ' + pageText) : pageText).slice(0, 14000);
     return {
         links: [...links],
-        page: !noindex && content.length >= 100 ? { url: input.url, title: flatten(title).slice(0, 220) || new URL(input.url).pathname, body: content } : null
+        page: !noindex && content.length >= 70 ? { url: input.url, title: flatten(title).slice(0, 220) || new URL(input.url).pathname, body: content } : null
     };
 }
 
