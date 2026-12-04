@@ -426,7 +426,7 @@ export async function handleHostedPortal(req, env, routeSiteKey) {
     if(url.searchParams.get('auth_code'))frame.searchParams.set('auth_code',url.searchParams.get('auth_code'));
     if(url.searchParams.get('ccor_listing'))frame.searchParams.set('ccor_listing',url.searchParams.get('ccor_listing'));
     if(url.searchParams.get('signin')==='1')frame.searchParams.set('signin','1');
-    for (const param of ['city','minPrice','maxPrice','beds','propertyType','propertySubType']) {
+    for (const param of ['city','location','minPrice','maxPrice','beds','propertyType','propertySubType']) {
         const value = url.searchParams.get(param);
         if (value && value.length <= 120) frame.searchParams.set(param,value);
     }
