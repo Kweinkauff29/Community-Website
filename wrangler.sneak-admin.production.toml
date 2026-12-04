@@ -8,6 +8,7 @@ enabled = true
 head_sampling_rate = 1
 
 [vars]
+SNEAK_ASSISTANT_URL = "https://sneak-idx-assistant.bonitaspringsrealtors.workers.dev"
 SNEAK_ENV = "production"
 SNEAK_SERVICE_NAME = "sneak-idx-admin"
 SNEAK_SERVING_URL = "https://sneak-idx-worker.bonitaspringsrealtors.workers.dev"

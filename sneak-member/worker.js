@@ -1,3 +1,4 @@
+import { assistantManagement } from '../sneak-assistant/manage.js';
 import { listingPagesApi } from '../sneak-shared/listing-pages.js';
 import { renderPropertyPage } from '../sneak-shared/property-page.js';
 /**
@@ -163,6 +164,10 @@ export default {
             // Same-Origin CSRF Check for Mutations
             if (!validateMemberCsrf(request)) {
                 return error('CSRF verification failed', 403, 'Forbidden');
+            }
+
+            if (path === '/api/member/assistant' && ['GET','POST'].includes(method)) {
+                return assistantManagement(request,env,memberContext.account_id,['owner','admin'].includes(memberContext.member_role));
             }
 
             if (path === '/api/member/contacts' && ['GET','PUT'].includes(method)) return contactsApi(env.DB,memberContext.account_id,request,['owner','admin'].includes(memberContext.member_role));

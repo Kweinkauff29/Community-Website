@@ -1,3 +1,4 @@
+import { assistantManagementScript } from '../sneak-assistant/manage-ui.js';
 import { listingPagesMarkup, listingPagesScript } from './listing-pages-ui.js';
 import { contactsDashboardScript } from '../sneak-shared/contacts-ui.js';
 /**
@@ -387,6 +388,7 @@ export function renderMemberUI() {
                     <button type="button" class="nav-item" data-tab="domains" onclick="switchTab('domains')">Website & Domains</button>
                     <button type="button" class="nav-item" data-tab="branding" onclick="switchTab('branding')">Branding</button>
                     <button type="button" class="nav-item" data-tab="widgets" onclick="switchTab('widgets')">Widgets</button>
+                    <button type="button" class="nav-item" data-tab="assistant" onclick="switchTab('assistant')">Website assistant</button>
                     <button type="button" class="nav-item" data-tab="embed" onclick="switchTab('embed')">Embed Code</button>
                     <button type="button" class="nav-item" data-tab="billing" onclick="switchTab('billing')">Subscription & Billing</button>
                 </details>
@@ -633,6 +635,7 @@ export function renderMemberUI() {
                 </div>
 
 <div id="tab-contacts" class="tab-pane" style="display:none"><div class="panel" id="idxContacts" aria-live="polite"><p>Loading contacts…</p></div></div>
+                <div id="tab-assistant" class="tab-pane" style="display:none"><div class="panel"><h3>Website assistant</h3><div id="idxAssistantSettings"></div></div></div>
                 <!-- Embed Tab -->
                 <div id="tab-embed" class="tab-pane" style="display: none;">
                     <!-- Interactive Embed Generator -->
@@ -898,6 +901,7 @@ export function renderMemberUI() {
     </div>
 
     <script>${contactsDashboardScript()}</script>
+    <script>${assistantManagementScript}</script>
     <script>
         let currentAccount = null;
         let clientCurrentPage = 1;
@@ -1228,6 +1232,8 @@ export function renderMemberUI() {
             } else if (tabId === 'contacts') {
                 if (typeof window.loadIdxContacts === 'function') window.loadIdxContacts();
                 else document.getElementById('idxContacts').textContent = 'Contacts could not start. Reload to try again.';
+            } else if (tabId === 'assistant') {
+                window.loadWebsiteAssistant('/api/member/assistant');
             } else if (tabId === 'clients') {
                 loadClients(1);
             } else if (tabId === 'leads') {

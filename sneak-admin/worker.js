@@ -1,3 +1,4 @@
+import { assistantManagement } from '../sneak-assistant/manage.js';
 import { contactsApi } from '../sneak-shared/contacts.js';
 /**
  * sneak-admin/worker.js
@@ -210,6 +211,9 @@ export default {
                 const body = await request.json();
                     return await api.handleCreateAccount(db, body, actor, env);
             }
+
+            const assistantMatch = path.match(/^\/api\/admin\/accounts\/([^/]+)\/assistant$/);
+            if (assistantMatch && ['GET','POST'].includes(method)) return assistantManagement(request,env,assistantMatch[1],true);
 
             const contactsMatch=path.match(/^\/api\/admin\/accounts\/([^/]+)\/contacts$/);
             if (contactsMatch && ['GET','PUT'].includes(method)) return contactsApi(db,contactsMatch[1],request);

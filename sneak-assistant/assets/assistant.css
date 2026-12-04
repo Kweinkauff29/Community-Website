@@ -1,0 +1,18 @@
+:root{color-scheme:light;color:#152838;background:#f8fbfb;font:16px/1.46 system-ui,sans-serif}
+*{box-sizing:border-box}
+body{margin:0}
+main{display:grid;grid-template-rows:auto minmax(0,1fr) auto auto auto;min-height:0;height:100vh;max-width:720px;margin:auto}
+header{padding:17px 19px;color:white;background:#123c47}
+.eyebrow{font-size:.75rem;font-weight:650;color:#d0e8e5}
+h1{margin:2px 0 0;font-size:1.15rem;line-height:1.28}
+#conversation{display:flex;flex-direction:column;gap:10px;overflow:auto;padding:15px}
+.message{align-self:flex-start;max-width:94%;padding:10px 13px;border:1px solid #dbe7e6;border-radius:12px;background:white;white-space:pre-wrap;overflow-wrap:anywhere}
+.message p{margin:0}.message ul{margin:8px 0 0;padding-left:18px}.message a{color:#116157;text-underline-offset:2px}.message a:hover{text-decoration-thickness:2px}
+.visitor{align-self:flex-end;color:white;background:#1a5c5a;border-color:#1a5c5a}
+.suggestions{display:flex;gap:6px;flex-wrap:wrap;padding:0 14px 8px}.suggestions[hidden]{display:none}
+.suggestions button{background:#f0f7f5;color:#174b4b;border:1px solid #cadae0;padding:5px 9px;border-radius:20px;font-size:.82rem}
+form{padding:6px 14px 3px}label{display:block;margin:0 0 4px;font-size:.8rem;font-weight:650}
+.input{display:flex;gap:7px}input{min-width:0;flex:1;padding:10px;border:1px solid #92acb1;border-radius:8px;font:inherit}
+button{font:inherit;cursor:pointer}button[type=submit]{border:0;padding:0 13px;border-radius:8px;color:#fff;background:#164b48;font-weight:650}button:disabled{opacity:.55}
+.note{margin:4px 14px 9px;font-size:.72rem;color:#52666c}
+:focus-visible{outline:2px solid #058174;outline-offset:2px}

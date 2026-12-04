@@ -1,0 +1,42 @@
+name = "sneak-idx-assistant"
+main = "sneak-assistant/worker.js"
+compatibility_date = "2026-09-01"
+workers_dev = true
+
+[observability]
+enabled = true
+
+[vars]
+ASSISTANT_AUTO_ENROLL_AFTER = "2026-12-04T18:48:00Z"
+SNEAK_SERVING_URL = "https://sneak-idx-worker.bonitaspringsrealtors.workers.dev"
+
+[assets]
+directory = "./sneak-assistant/assets"
+binding = "ASSETS"
+run_worker_first = true
+
+[ai]
+binding = "AI"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "sneak-idx-production"
+database_id = "9d3c529d-a769-4ab3-9385-d9c8bc5e937d"
+migrations_dir = "migrations"
+
+[[ratelimits]]
+name = "CHAT_LIMIT"
+namespace_id = "40801"
+[ratelimits.simple]
+limit = 12
+period = 60
+
+[[ratelimits]]
+name = "SITE_LIMIT"
+namespace_id = "40802"
+[ratelimits.simple]
+limit = 90
+period = 60
+
+[triggers]
+crons = ["2-59/2 * * * *"]
