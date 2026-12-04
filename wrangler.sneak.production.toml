@@ -28,3 +28,7 @@ migrations_dir = "migrations"
 binding = "OWNER_NOTIFIER"
 service = "sneak-idx-member"
 entrypoint = "OwnerNotifier"
+
+[[services]]
+binding = "BUYER_AUTH"
+service = "sneak-idx-consumer"

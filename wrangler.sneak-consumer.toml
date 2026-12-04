@@ -12,6 +12,7 @@ head_sampling_rate = 1
 [vars]
 SNEAK_ENV = "staging"
 CONSUMER_WORKER_URL = "https://sneak-idx-consumer-staging.bonitaspringsrealtors.workers.dev"
+SNEAK_SERVING_URL = "https://sneak-idx-worker-staging.bonitaspringsrealtors.workers.dev"
 EMAIL_FROM = "CCOR Property Search <no-reply@ccorealtors.org>"
 
 [[d1_databases]]

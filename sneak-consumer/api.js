@@ -1,4 +1,5 @@
 import { notifyOwner } from '../sneak-shared/notify-owner.js';
+import { buyerPortalPath, buyerSignInPath } from '../sneak-shared/buyer-routes.js';
 import { renderConsumerSignIn } from './sign-in.js';
 /**
  * sneak-consumer/api.js
@@ -761,34 +762,44 @@ export async function handleRequestMagicLink(req, env, origin) {
  * Previewing an email link must not consume it. Only the same-origin form can
  * complete sign-in and issue a short-lived handoff to the property search.
  */
-export async function handleVerifyMagicLink(req, url, env, ctx) {
+export async function handleVerifyMagicLink(req, url, env, ctx, siteKey = null) {
+    const options = {};
+    if (siteKey) {
+        const site = await env.DB.prepare(`
+            SELECT COALESCE(NULLIF(b.display_name, ''), s.site_name) AS name
+            FROM sneak_sites s LEFT JOIN sneak_branding b ON b.site_id = s.id
+            WHERE s.site_key = ? AND s.status = 'active'
+        `).bind(siteKey).first();
+        if (!site) return new Response(null, { status: 404, headers: { 'Cache-Control': 'no-store' } });
+        options.siteName = site.name;
+        options.action = buyerSignInPath(siteKey);
+        options.retryUrl = buyerPortalPath(siteKey) + '?signin=1';
+    }
     if (req.method === 'GET' || req.method === 'HEAD') {
-        const page = renderConsumerSignIn(url.searchParams.get('token'));
+        const page = renderConsumerSignIn(url.searchParams.get('token'), options);
         return req.method === 'HEAD' ? new Response(null, { status: page.status, headers: page.headers }) : page;
     }
 
-    if (req.headers.get('Origin') !== url.origin) {
-        return renderConsumerSignIn(null, { failed: true });
-    }
+    if (req.headers.get('Origin') !== url.origin) return renderConsumerSignIn(null, options);
 
     let token;
     try {
         token = (await req.formData()).get('token');
     } catch {
-        return renderConsumerSignIn(null, { failed: true });
+        return renderConsumerSignIn(null, options);
     }
-    if (typeof token !== 'string' || !/^[a-f0-9]{64}$/.test(token)) return renderConsumerSignIn(null);
-    const result = await verifyAndConsumeConsumerMagicLink(env.DB, token);
+    if (typeof token !== 'string' || !/^[a-f0-9]{64}$/.test(token)) return renderConsumerSignIn(null, options);
+    const result = await verifyAndConsumeConsumerMagicLink(env.DB, token, siteKey);
     if (!result) {
-        const link = await env.DB.prepare(`
-            SELECT s.site_key FROM sneak_consumer_magic_links l
-            JOIN sneak_sites s ON s.id = l.site_id
-            WHERE l.token_hash = ? AND s.status = 'active'
-        `).bind(await sha256Hex(token)).first();
-        const retryUrl = link?.site_key && env.SNEAK_SERVING_URL
-            ? new URL(`/portal?site=${encodeURIComponent(link.site_key)}&signin=1`, env.SNEAK_SERVING_URL).href
-            : '';
-        return renderConsumerSignIn(null, { failed: true, retryUrl });
+        if (!siteKey && env.SNEAK_SERVING_URL) {
+            const link = await env.DB.prepare(`
+                SELECT s.site_key FROM sneak_consumer_magic_links l
+                JOIN sneak_sites s ON s.id = l.site_id
+                WHERE l.token_hash = ? AND s.status = 'active'
+            `).bind(await sha256Hex(token)).first();
+            if (link?.site_key) options.retryUrl = new URL(buyerPortalPath(link.site_key) + '?signin=1', env.SNEAK_SERVING_URL).href;
+        }
+        return renderConsumerSignIn(null, options);
     }
 
     await notifyOwner(env, ctx, 'signup_' + result.userId);

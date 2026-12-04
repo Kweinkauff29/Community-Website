@@ -24,3 +24,7 @@ migrations_dir = "migrations"
 # Scheduled cron jobs for Bridge MLS sync (Disabled for initial staging deployment)
 # [triggers]
 # crons = ["0 */2 * * *", "*/15 * * * *"]
+
+[[services]]
+binding = "BUYER_AUTH"
+service = "sneak-idx-consumer-staging"

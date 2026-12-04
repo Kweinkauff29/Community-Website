@@ -13,6 +13,8 @@
  * - Pseudonymized rate limiting with generic enumeration-safe responses.
  */
 
+import { buyerPortalPath, buyerSignInPath, matchBuyerPortal } from '../sneak-shared/buyer-routes.js';
+
 export function bufferToHex(buffer) {
     return Array.from(new Uint8Array(buffer)).map(b => b.toString(16).padStart(2, '0')).join('');
 }
@@ -118,7 +120,7 @@ export async function validateReturnUrl(db, siteId, returnUrlStr, isDev = false,
     }
 
     // Must be HTTPS in staging and production
-    if (protocol !== 'https:') {
+    if (protocol !== 'https:' || parsed.username || parsed.password) {
         return null;
     }
 
@@ -126,7 +128,11 @@ export async function validateReturnUrl(db, siteId, returnUrlStr, isDev = false,
     // Only its fixed route and the requesting tenant's key may be used.
     if (servingUrl && siteKey) {
         try {
-            if (parsed.origin === new URL(servingUrl).origin && parsed.pathname === '/portal' && parsed.searchParams.get('site') === siteKey && !parsed.username && !parsed.password) return parsed.href;
+            if (parsed.origin === new URL(servingUrl).origin) {
+                const portal = matchBuyerPortal(parsed.pathname);
+                const legacy = parsed.pathname === '/portal' && parsed.searchParams.get('site') === siteKey;
+                return legacy || (portal?.siteKey === siteKey && !portal.signIn) ? parsed.href : null;
+            }
         } catch {}
     }
     // Verify hostname against sneak_domains (status = 'active' AND verified = 1)
@@ -276,11 +282,16 @@ export async function requestConsumerMagicLink(db, { siteKey, email, returnUrl, 
         ? 'https://sneak-idx-consumer.bonitaspringsrealtors.workers.dev'
         : 'https://sneak-idx-consumer-staging.bonitaspringsrealtors.workers.dev';
     const consumerWorkerUrl = env?.CONSUMER_WORKER_URL || defaultConsumerUrl;
-    const verifyUrl = `${consumerWorkerUrl}/api/consumer/auth/verify?token=${encodeURIComponent(rawToken)}`;
+    const portalPath = buyerPortalPath(site.site_key);
+    const hostedSignIn = env?.SNEAK_SERVING_URL && matchBuyerPortal(portalPath);
+    const verifyUrl = hostedSignIn
+        ? new URL(buyerSignInPath(site.site_key), env.SNEAK_SERVING_URL)
+        : new URL('/api/consumer/auth/verify', consumerWorkerUrl);
+    verifyUrl.searchParams.set('token', rawToken);
 
     const delivery = await sendConsumerMagicLinkEmail(env, {
         email: cleanEmail,
-        verifyUrl,
+        verifyUrl: verifyUrl.href,
         expiresMinutes: 15,
         agentName: site.display_name || site.account_name,
         brokerage: site.brokerage
@@ -294,20 +305,24 @@ export async function requestConsumerMagicLink(db, { siteKey, email, returnUrl, 
  * Atomically verifies and consumes a single-use consumer magic link.
  * Creates a short-lived (2 min) auth exchange code and returns returnUrl + exchange code.
  */
-export async function verifyAndConsumeConsumerMagicLink(db, rawToken) {
+export async function verifyAndConsumeConsumerMagicLink(db, rawToken, siteKey = null) {
     if (!rawToken || typeof rawToken !== 'string' || rawToken.length < 32) return null;
 
     const tokenHash = await sha256Hex(rawToken);
     const now = new Date().toISOString();
 
-    // 1. Atomic mutation: consume token
+    // Match the tenant before consuming a token from a branded URL.
+    const tenantFilter = siteKey
+        ? "AND site_id IN (SELECT id FROM sneak_sites WHERE site_key = ? AND status = 'active')"
+        : '';
     const updateRes = await db.prepare(`
         UPDATE sneak_consumer_magic_links
         SET used_at = ?
         WHERE token_hash = ?
           AND used_at IS NULL
           AND expires_at > ?
-    `).bind(now, tokenHash, now).run();
+          ${tenantFilter}
+    `).bind(...(siteKey ? [now, tokenHash, now, siteKey] : [now, tokenHash, now])).run();
 
     const changes = updateRes?.meta?.changes ?? updateRes?.changes ?? 0;
     if (changes !== 1) {

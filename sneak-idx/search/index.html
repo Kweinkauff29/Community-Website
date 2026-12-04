@@ -7627,8 +7627,7 @@
 
       const destination = new URL(returnUrl);
       if (destination.protocol !== 'https:' || destination.origin === new URL(API_BASE).origin) {
-        const portal = new URL('/portal', API_BASE);
-        portal.searchParams.set('site', SITE_KEY);
+        const portal = new URL('/portal/' + encodeURIComponent(SITE_KEY), API_BASE);
         if (currentDetail?.ListingKey) portal.searchParams.set('ccor_listing', currentDetail.ListingKey);
         const snapshots = readGuestFavorites().filter(item => /^[a-zA-Z0-9_-]{1,50}$/.test(item.key))
           .slice(0, 40).map(item => item.key + '.' + (Number.isSafeInteger(item.savedAt) ? item.savedAt : 0));
@@ -7796,8 +7795,10 @@
 
     function readPortalGuestFavorites() {
       try {
-        if (window.parent === window || window.parent.location.pathname !== '/portal') return [];
+        if (window.parent === window) return [];
         const portal = new URL(window.parent.location.href);
+        if (portal.pathname !== '/portal/' + encodeURIComponent(SITE_KEY)
+          && !(portal.pathname === '/portal' && portal.searchParams.get('site') === SITE_KEY)) return [];
         const snapshots = (new URLSearchParams(portal.hash.slice(1)).get('saved') || '').split(',')
           .filter(item => /^[a-zA-Z0-9_-]{1,50}\.\d{1,16}$/.test(item)).slice(0, 40);
         if (snapshots.length) {

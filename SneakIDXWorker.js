@@ -24,6 +24,7 @@ import { publicListingPage, publishedListingLinks } from './sneak-shared/listing
 import { getListingMediaUrls } from './sneak-shared/listing-media.js';
 export { getListingMediaUrls };
 import { notifyOwner } from './sneak-shared/notify-owner.js';
+import { buyerPortalPath, matchBuyerPortal } from './sneak-shared/buyer-routes.js';
 import { isAccountEntitled } from './sneak-shared/entitlement.js';
 
 export const SNEAK_IDX_BUILD = '2026.12.03.5';
@@ -70,7 +71,14 @@ export default {
             }, 200, '*');
         }
 
-        if (url.pathname === '/portal' && req.method === 'GET') return handleHostedPortal(req,env);
+        const buyerPortal = matchBuyerPortal(url.pathname);
+        if (buyerPortal?.signIn) {
+            if (!env.BUYER_AUTH) return new Response('Sign-in is temporarily unavailable.', { status: 503 });
+            return env.BUYER_AUTH.fetch(new Request(req, { redirect: 'manual' }));
+        }
+        if ((buyerPortal || url.pathname === '/portal') && req.method === 'GET') {
+            return handleHostedPortal(req, env, buyerPortal?.siteKey);
+        }
 
         // 3. Static Assets & Dynamic CSP Worker-First Handling
         if (!url.pathname.startsWith('/idx/v1/')) {
@@ -389,25 +397,27 @@ export async function sanitizeMemberShareBaseUrl(db, siteId, candidate, isDev = 
  * Called directly by embed.js on the embedding member webpage.
  * Validates member Origin against sneak_domains and issues a signed session token.
  */
-export async function handleHostedPortal(req, env) {
+export async function handleHostedPortal(req, env, routeSiteKey) {
     const url = new URL(req.url);
-    const key = url.searchParams.get('site') || '';
+    const key = routeSiteKey || url.searchParams.get('site') || '';
     const site = await env.DB.prepare(`SELECT s.id,s.site_key,s.status AS site_status,a.status AS account_status,
+      COALESCE(NULLIF(b.display_name,''),s.site_name) AS display_name,
       e.status AS entitlement_status,e.grace_until,e.expires_at FROM sneak_sites s
       JOIN sneak_accounts a ON a.id=s.account_id LEFT JOIN sneak_account_entitlements e ON e.account_id=a.id
-      WHERE s.site_key=?`).bind(key).first();
+      LEFT JOIN sneak_branding b ON b.site_id=s.id WHERE s.site_key=?`).bind(key).first();
     if (!site || site.site_status !== 'active' || !isAccountEntitled(site.account_status,site.entitlement_status,site.grace_until,new Date(),site.expires_at)) return new Response('This property search is unavailable.',{status:403});
     const now = Math.floor(Date.now()/1000);
     const session = await signSessionToken({siteKey:site.site_key,siteId:site.id,origin:url.hostname,iat:now,exp:now+1200},getSigningSecret(env));
     const frame = new URL('/search/',url.origin);
     frame.searchParams.set('site',site.site_key);frame.searchParams.set('session',session);frame.searchParams.set('embed','true');
     frame.searchParams.set('detail_flow','1');
-    frame.searchParams.set('host_page',url.origin+'/portal?site='+encodeURIComponent(site.site_key));
+    frame.searchParams.set('host_page',new URL(buyerPortalPath(site.site_key),url.origin).href);
     if(url.searchParams.get('auth_code'))frame.searchParams.set('auth_code',url.searchParams.get('auth_code'));
     if(url.searchParams.get('ccor_listing'))frame.searchParams.set('ccor_listing',url.searchParams.get('ccor_listing'));
     if(url.searchParams.get('signin')==='1')frame.searchParams.set('signin','1');
     const src=frame.href.replaceAll('&','&amp;').replaceAll('"','&quot;');
-    return new Response(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Secure Property Search</title></head><body style="margin:0"><iframe src="${src}" title="Secure property search" style="border:0;width:100%;height:100vh;display:block" allow="geolocation"></iframe><script>const u=new URL(location.href);u.searchParams.delete('auth_code');history.replaceState(null,'',u);const frame=document.querySelector('iframe');window.addEventListener('message',event=>{if(event.source!==frame.contentWindow||event.origin!==location.origin||event.data?.type!=='SNEAK_RESIZE')return;if(event.data.siteKey!==new URL(frame.src).searchParams.get('site'))return;const height=Number(event.data.height);const detail=event.data.detailOpen===true;if(Number.isFinite(height)&&height>=140&&height<=(event.data.contentSized===true||detail?24000:3500)){frame.style.height=height+'px';if(frame.dataset.detailOpen!==String(detail)&&frame.getBoundingClientRect().top<0)frame.scrollIntoView({block:'start'});frame.dataset.detailOpen=detail;}});</script></body></html>`,{headers:{'Content-Type':'text/html;charset=utf-8','Cache-Control':'no-store','Referrer-Policy':'no-referrer','Content-Security-Policy':"default-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; frame-ancestors 'none'"}});
+    const title = String(site.display_name || 'Secure Property Search').replaceAll('&','&amp;').replaceAll('<','&lt;');
+    return new Response(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Property Search | ${title}</title></head><body style="margin:0"><iframe src="${src}" title="Secure property search" style="border:0;width:100%;height:100vh;display:block" allow="geolocation"></iframe><script>const u=new URL(location.href);u.searchParams.delete('auth_code');history.replaceState(null,'',u);const frame=document.querySelector('iframe');window.addEventListener('message',event=>{if(event.source!==frame.contentWindow||event.origin!==location.origin||event.data?.type!=='SNEAK_RESIZE')return;if(event.data.siteKey!==new URL(frame.src).searchParams.get('site'))return;const height=Number(event.data.height);const detail=event.data.detailOpen===true;if(Number.isFinite(height)&&height>=140&&height<=(event.data.contentSized===true||detail?24000:3500)){frame.style.height=height+'px';if(frame.dataset.detailOpen!==String(detail)&&frame.getBoundingClientRect().top<0)frame.scrollIntoView({block:'start'});frame.dataset.detailOpen=detail;}});</script></body></html>`,{headers:{'Content-Type':'text/html;charset=utf-8','Cache-Control':'no-store','Referrer-Policy':'no-referrer','Content-Security-Policy':"default-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; frame-ancestors 'none'"}});
 }
 
 async function handleBootstrap(req, url, env) {

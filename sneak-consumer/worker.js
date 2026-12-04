@@ -10,6 +10,8 @@
  * - No wildcard CORS on authenticated endpoints.
  */
 
+import { matchBuyerPortal } from '../sneak-shared/buyer-routes.js';
+
 import {
     jsonResponse,
     handleRequestMagicLink,
@@ -120,7 +122,9 @@ export default {
             }, 200, '*');
         }
 
-        if (!consumerAuthEnabled(env) && url.pathname.startsWith('/api/consumer/')) {
+        const buyerPortal = matchBuyerPortal(url.pathname);
+        const brandedSignIn = buyerPortal?.signIn;
+        if (!consumerAuthEnabled(env) && (brandedSignIn || url.pathname.startsWith('/api/consumer/'))) {
             return jsonResponse({
                 error: 'CapabilityDisabled',
                 message: 'Consumer account features are disabled for this launch profile.'
@@ -128,8 +132,11 @@ export default {
         }
 
         // 2. Magic Link Verification (Direct browser navigation / redirect)
-        if (url.pathname === '/api/consumer/auth/verify' && ['GET', 'HEAD', 'POST'].includes(method)) {
-            return await handleVerifyMagicLink(req, url, env, ctx);
+        if (brandedSignIn || url.pathname === '/api/consumer/auth/verify') {
+            if (!['GET', 'HEAD', 'POST'].includes(method)) {
+                return new Response(null, { status: 405, headers: { Allow: 'GET, HEAD, POST' } });
+            }
+            return await handleVerifyMagicLink(req, url, env, ctx, brandedSignIn ? buyerPortal.siteKey : null);
         }
 
         // 3. Resolve CORS Origin

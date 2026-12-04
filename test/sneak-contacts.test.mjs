@@ -5,7 +5,7 @@ import {readFileSync,readdirSync} from 'node:fs';
 import {contactsApi,weeklyWindow,processOwnerNotifications,renderOwnerNotification} from '../sneak-shared/contacts.js';
 import {handleInternalMail} from '../sneak-member/mailer.js';
 import {contactsDashboardScript} from '../sneak-shared/contacts-ui.js';
-import {handleHostedPortal} from '../SneakIDXWorker.js';
+import servingWorker, {handleHostedPortal} from '../SneakIDXWorker.js';
 function fixture(){
  const sql=new DatabaseSync(':memory:');sql.exec('PRAGMA foreign_keys=ON');
  for(const file of readdirSync(new URL('../migrations/',import.meta.url)).sort())if(file.endsWith('.sql'))sql.exec(readFileSync(new URL('../migrations/'+file,import.meta.url),'utf8'));
@@ -121,6 +121,7 @@ test('email confirmation, returning sign-in and saved homes work on the real sch
  const { sql, db } = fixture();
  const emails = [];
  const origin = 'https://consumer.example';
+ const portalOrigin = 'https://idx.example';
  const authEnv = {
   DB: db, SNEAK_ENV: 'production', CONSUMER_AUTH_ENABLED: 'true',
   SNEAK_SERVING_URL: 'https://idx.example', CONSUMER_WORKER_URL: origin,
@@ -131,6 +132,10 @@ test('email confirmation, returning sign-in and saved homes work on the real sch
   } },
  };
  const request = (path, options) => worker.fetch(new Request(new URL(path, origin), options), authEnv);
+ const hosted = (path, options) => servingWorker.fetch(new Request(new URL(path, portalOrigin), options), {
+  DB: db, SNEAK_SIGNING_SECRET: 'test-fixture-signing-secret',
+  BUYER_AUTH: { fetch: req => worker.fetch(req, authEnv) },
+ });
  const authenticated = (token, method = 'GET', body) => ({
   method, headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
   body: body ? JSON.stringify(body) : undefined,
@@ -138,23 +143,33 @@ test('email confirmation, returning sign-in and saved homes work on the real sch
  async function signIn() {
   const mail = await request('/api/consumer/auth/magic-link', {
    method: 'POST', headers: { 'Content-Type': 'application/json' },
-   body: JSON.stringify({ site: 'a', email: 'newbuyer@example.com', returnUrl: 'https://idx.example/portal?site=a' }),
+   body: JSON.stringify({ site: 'a', email: 'newbuyer@example.com', returnUrl: 'https://idx.example/portal/a' }),
   });
   assert.equal(mail.status, 200);
   assert.equal((await mail.json()).success, true);
-  const url = new URL(emails.at(-1).text.match(/https:\/\/consumer\.example\/\S+/)[0]);
+  const url = new URL(emails.at(-1).text.match(/https:\/\/idx\.example\/\S+/)[0]);
+  assert.equal(url.pathname, '/portal/a/sign-in');
   const token = url.searchParams.get('token');
-  const preview = await request(url);
+  const preview = await hosted(url);
   assert.equal(preview.status, 200);
-  assert.match(await preview.text(), /Continue to property search/);
+  const confirmation = await preview.text();
+  assert.match(confirmation, /Site a/);
+  assert.match(confirmation, /action="\/portal\/a\/sign-in"/);
+  assert.equal((await hosted(url, { method: 'HEAD' })).status, 200);
+  const post = { method: 'POST', headers: { Origin: portalOrigin }, body: new URLSearchParams({ token }) };
+  assert.equal((await hosted('/portal/b/sign-in', post)).status, 401);
+  assert.equal((await hosted(url.pathname, { ...post, headers: { Origin: origin } })).status, 401);
   assert.equal(sql.prepare('SELECT used_at FROM sneak_consumer_magic_links ORDER BY created_at DESC LIMIT 1').get().used_at, null);
-  const confirm = () => request(url.pathname, { method: 'POST', headers: { Origin: origin }, body: new URLSearchParams({ token }) });
+  const confirm = () => hosted(url.pathname, post);
   const redirect = await confirm();
   assert.equal(redirect.status, 303);
   assert.equal((await confirm()).status, 401);
   const destination = new URL(redirect.headers.get('Location'));
   assert.equal(destination.origin, 'https://idx.example');
-  assert.equal(destination.searchParams.get('site'), 'a');
+  assert.equal(destination.pathname, '/portal/a');
+  const page = await hosted(destination);
+  assert.equal(page.status, 200);
+  assert.match(await page.text(), /Property Search \| Site a/);
   const code = destination.searchParams.get('auth_code');
   const exchange = () => request('/api/consumer/auth/exchange', {
    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code, site: 'a' }),
