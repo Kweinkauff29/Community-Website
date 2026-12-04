@@ -11,10 +11,15 @@ function assistantPage(site) {
     allowed.add(site.source_url);
     return new Response(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Website assistant | ${name}</title><link rel="stylesheet" href="/assistant.css"><script src="/chat.js" defer></script></head>
-<body><main><header><span class="eyebrow">Website assistant</span><h1>Ask about ${name}</h1></header>
-<div id="conversation" role="log" aria-label="Conversation" aria-live="polite"></div>
+<body><main><header class="assistant-header">
+<img class="header-avatar" src="/concierge.webp" width="44" height="44" alt="">
+<div><span class="eyebrow">AI real estate assistant</span><h1>Chat with us</h1></div>
+</header>
+<div id="conversation" role="region" aria-label="Conversation" tabindex="0"></div>
+<div id="announcement" class="sr-only" role="status"></div>
+<template id="welcome">Hi there! I’m the AI assistant for ${name}. Looking for a home, trying to sign in, or just have a question? I’m happy to help.</template>
 <div class="suggestions" aria-label="Suggested questions">
-<button type="button" disabled>Find homes under $750k</button><button type="button" disabled>How do I sign in?</button><button type="button" disabled>How can I contact you?</button>
+<button type="button" disabled>Find homes under $750k</button><button type="button" disabled>How do I sign in?</button><button type="button" disabled>How do I contact the team?</button>
 </div>
 <form id="question"><label for="message">Ask a question</label><div class="input">
 <input id="message" disabled name="message" maxlength="600" required placeholder="Search homes or ask about this website" autocomplete="off"><button type="submit" disabled>Send</button></div></form>
@@ -22,7 +27,7 @@ function assistantPage(site) {
 </main></body></html>`,{headers:{
         'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store','Referrer-Policy':'no-referrer',
         'X-Robots-Tag':'noindex','X-Content-Type-Options':'nosniff',
-        'Content-Security-Policy':`default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors ${[...allowed].join(' ')}`
+        'Content-Security-Policy':`default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors ${[...allowed].join(' ')}`
     }});
 }
 
