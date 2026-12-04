@@ -517,6 +517,15 @@ function createMockAlertsDB() {
 
 describe('SNEAK IDX Phase 7.3C2A.1 — Alert Delivery Correctness, Concurrency & Secret Hardening', () => {
 
+    test('versioned consumer state preserves the saved search criteria in alert queries', async () => {
+        const { buildSavedSearchListingParams } = await import('../sneak-shared/idx-query.js');
+        const state = { version: 1, search: { propertyType: 'sale', q: '226043730', minPrice: 400000, drawerState: { cities: ['BONITA SPRINGS'] } } };
+        const params = buildSavedSearchListingParams(JSON.stringify(state));
+        assert.equal(params.get('q'), '226043730');
+        assert.equal(params.get('minPrice'), '400000');
+        assert.equal(params.get('city'), 'BONITA SPRINGS');
+    });
+
     test('1. Alert Worker Version & Health endpoint returns build 2026.09.01.7.4b2 and deliveryReady status', async () => {
         const req = new Request('https://sneak-idx-alerts-staging.bonitaspringsrealtors.workers.dev/api/alerts/version');
         const res = await alertWorker.fetch(req, {

@@ -696,7 +696,8 @@ export function buildListingOrderClause(sort = 'newest', pinnedListings = [], pi
  * into standard parameters map consumable by buildCommonListingFilters.
  */
 export function buildSavedSearchListingParams(state) {
-    const s = typeof state === 'string' ? JSON.parse(state) : (state || {});
+    const saved = typeof state === 'string' ? JSON.parse(state) : state;
+    const s = saved?.search || saved || {};
     const params = new Map();
 
     if (s.propertyType) params.set('propertyType', s.propertyType);
