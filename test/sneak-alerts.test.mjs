@@ -517,6 +517,15 @@ function createMockAlertsDB() {
 
 describe('SNEAK IDX Phase 7.3C2A.1 — Alert Delivery Correctness, Concurrency & Secret Hardening', () => {
 
+    test('cached browser search criteria are normalized before storing alerts', async () => {
+        const { normalizeSearchState } = await import('../sneak-consumer/api.js');
+        const input = { query: '226043730', price: { min: 400000 }, filters: { cities: ['BONITA SPRINGS'] } };
+        const params = buildSavedSearchWhereQuery({ scope_type: 'market' }, normalizeSearchState(input));
+        assert.equal(params.valid, true);
+        assert.ok(params.bindValues.includes('226043730'));
+        assert.ok(params.bindValues.includes(400000));
+    });
+
     test('versioned consumer state preserves the saved search criteria in alert queries', async () => {
         const { buildSavedSearchListingParams } = await import('../sneak-shared/idx-query.js');
         const state = { version: 1, search: { propertyType: 'sale', q: '226043730', minPrice: 400000, drawerState: { cities: ['BONITA SPRINGS'] } } };

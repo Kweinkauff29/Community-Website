@@ -4702,46 +4702,6 @@
       if (drawToolLabel) drawToolLabel.textContent = isPolygon ? 'Edit Area' : 'Draw Area';
     }
 
-    // --- Search Serialization (Phase 7.3B2B / Ready for Phase 7.3C) ---
-    window.serializeSearchState = function() {
-      return {
-        propertyType: currentPropertyType,
-        query: (document.getElementById('searchInput')?.value || '').trim(),
-        price: {
-          min: PRICE_STEPS[priceMinIdx] || null,
-          max: PRICE_STEPS[priceMaxIdx] || null
-        },
-        beds: document.querySelector('#bedsGroup .selected')?.dataset.val || null,
-        baths: document.querySelector('#bathsGroup .selected')?.dataset.val || null,
-        filters: { ...drawerState },
-        sort: document.querySelector('input[name="sort"]:checked')?.value || 'dateDesc',
-        spatial: {
-          mode: spatialState.mode,
-          centerLat: spatialState.centerLat,
-          centerLng: spatialState.centerLng,
-          radiusMiles: spatialState.radiusMiles,
-          isNearMe: spatialState.isNearMe,
-          polygon: spatialState.polygon
-        }
-      };
-    };
-
-    window.applySearchState = function(state) {
-      if (!state) return;
-      if (state.propertyType) setPropertyType(state.propertyType);
-      if (state.query && document.getElementById('searchInput')) {
-        document.getElementById('searchInput').value = state.query;
-      }
-      if (state.filters) drawerState = { ...drawerState, ...state.filters };
-      if (state.spatial && state.spatial.mode === 'polygon' && state.spatial.polygon) {
-        setSpatialMode('polygon', state.spatial);
-      } else if (state.spatial && state.spatial.mode === 'radius' && state.spatial.centerLat && state.spatial.centerLng) {
-        setSpatialMode('radius', state.spatial);
-      } else {
-        clearSpatialSearch();
-      }
-    };
-
     // --- Draw Area & Polygon Controls (Phase 7.3B2B) ---
     window.toggleDrawArea = function() {
       if (spatialState.mode === 'polygon' && spatialState.polygon) {

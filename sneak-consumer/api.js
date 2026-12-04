@@ -163,11 +163,17 @@ export function normalizeSearchState(rawState) {
     const search = rawState.search || rawState;
     if (!search || typeof search !== 'object') return null;
 
+    // Previously loaded search frames can still submit the older field names.
+    const q = search.q ?? search.query;
+    const minPrice = search.minPrice ?? search.price?.min;
+    const maxPrice = search.maxPrice ?? search.price?.max;
+    const filters = search.drawerState ?? search.filters;
+    const spatial = search.spatialState ?? search.spatial;
     const normalized = {
         propertyType: ['sale', 'rental', 'commercial', 'land'].includes(search.propertyType) ? search.propertyType : 'sale',
-        q: (typeof search.q === 'string' && search.q.trim().length <= 150) ? search.q.trim() : null,
-        minPrice: (typeof search.minPrice === 'number' && search.minPrice > 0) ? search.minPrice : null,
-        maxPrice: (typeof search.maxPrice === 'number' && search.maxPrice > 0) ? search.maxPrice : null,
+        q: (typeof q === 'string' && q.trim().length <= 150) ? q.trim() : null,
+        minPrice: (typeof minPrice === 'number' && minPrice > 0) ? minPrice : null,
+        maxPrice: (typeof maxPrice === 'number' && maxPrice > 0) ? maxPrice : null,
         beds: (typeof search.beds === 'number' || (typeof search.beds === 'string' && !isNaN(Number(search.beds)))) ? Number(search.beds) : null,
         baths: (typeof search.baths === 'number' || (typeof search.baths === 'string' && !isNaN(Number(search.baths)))) ? Number(search.baths) : null,
         propertySubType: Array.isArray(search.propertySubType) 
@@ -179,8 +185,8 @@ export function normalizeSearchState(rawState) {
     };
 
     // Normalize Drawer State
-    if (search.drawerState && typeof search.drawerState === 'object') {
-        const d = search.drawerState;
+    if (filters && typeof filters === 'object') {
+        const d = filters;
         normalized.drawerState = {
             subtypes: Array.isArray(d.subtypes) ? d.subtypes.filter(s => typeof s === 'string').slice(0, 20) : [],
             minSqft: (typeof d.minSqft === 'number' && d.minSqft > 0) ? d.minSqft : null,
@@ -204,8 +210,8 @@ export function normalizeSearchState(rawState) {
     }
 
     // Normalize Spatial State
-    if (search.spatialState && typeof search.spatialState === 'object') {
-        const sp = search.spatialState;
+    if (spatial && typeof spatial === 'object') {
+        const sp = spatial;
         if (sp.mode === 'radius' && typeof sp.centerLat === 'number' && typeof sp.centerLng === 'number') {
             normalized.spatialState = {
                 mode: 'radius',
