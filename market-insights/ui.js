@@ -8,6 +8,7 @@
 
 import { CLIENT_LIB, esc, scriptJson, icon, METRIC_ICONS } from './client.js';
 import { renderShell } from './shell.js';
+import { DRILL_HTML, DRILL_CSS, DRILL_JS } from './drill.js';
 
 const HEADLINE = ['median_sold_price', 'units_sold', 'active_inventory', 'months_supply', 'median_days_to_contract', 'avg_sale_to_list', 'new_listings', 'pct_cash'];
 
@@ -114,15 +115,17 @@ export function renderPage({ member, me, hubUrl } = {}) {
     <div class="dlg-preview" id="dlg-preview"></div>
     <div class="dlg-actions"><button class="btn ghost" value="close">Close</button><button class="btn" id="dlg-copy" type="button">Copy code</button></div>
   </form>
-</dialog>`;
+</dialog>
+${DRILL_HTML}`;
     const script = `
 ${CLIENT_LIB}
+${DRILL_JS}
 const ME = ${scriptJson(me ? { publicId: me.publicId, embedBranding: me.export.embedBranding } : null)};
 const HEADLINE = ${scriptJson(HEADLINE)};
 const ICON_SVG = ${scriptJson(Object.fromEntries(HEADLINE.map(k => [k, icon(METRIC_ICONS[k])])))};
 ${PAGE_JS_BODY}`;
     const printColor = brandColor ? `.pr-top{border-color:${brandColor}}.pr-top b{color:${brandColor}}` : '';
-    return renderShell({ title: 'Market Insights · Coconut Coast REALTORS®', active: 'dashboard', member, hubUrl, body, script, css: PAGE_CSS + printColor });
+    return renderShell({ title: 'Market Insights · Coconut Coast REALTORS®', active: 'dashboard', member, hubUrl, body, script, css: PAGE_CSS + DRILL_CSS + printColor });
 }
 
 const PAGE_CSS = `
@@ -338,10 +341,23 @@ function rangeFrom() {
   return f < OPT.months.first ? OPT.months.first : f;
 }
 
+/* Click a chart point: the listings behind that month for an area (same type and price band). */
+const BAND_RANGE = { 'under-300k': [1, 299999], '300k-500k': [300000, 499999], '500k-1m': [500000, 999999], '1m-2m': [1000000, 1999999], '2m-plus': [2000000, null] };
+function drillMonth(period, area, value, note) {
+  const [y, mo] = period.split('-').map(Number);
+  const last = new Date(Date.UTC(y, mo, 0)).getUTCDate();
+  const q = new URLSearchParams({ metric: state.metric, a: period + '-01', b: period + '-' + String(last).padStart(2, '0') });
+  if (area !== 'all') { const [kind, name] = area.split(':'); q.set(kind === 'county' ? 'county' : kind === 'city' ? 'city' : 'zip', name); }
+  if (state.type !== 'all') q.set('type', state.type);
+  const br = BAND_RANGE[state.band];
+  if (br) { q.set('price_min', br[0]); if (br[1] != null) q.set('price_max', br[1]); }
+  MI.drill.open({ q, metric: OPT.metrics[state.metric], value: note ? null : value, period: MI.monthLabel(period), group: area !== state.area ? areaLabel(area) : '' });
+}
+
 async function renderMain() {
   const m = OPT.metrics[state.metric];
   $('chart-title').textContent = m.label + ' · ' + selLabel();
-  $('chart-how').textContent = m.how;
+  $('chart-how').textContent = m.how + ' Click any point on the chart to see the listings behind it.';
   const from = rangeFrom();
   const cur = await MI.api('series', { seg: seg(), metrics: state.metric, from, to: state.period });
   const series = [{ name: MI.monthLabel(state.period).slice(-4) + ' trend', values: cur.series[state.metric], color: 'var(--mi-accent)', area: true }];
@@ -355,7 +371,8 @@ async function renderMain() {
     const avg = vals => vals.map((v, i) => { const w = vals.slice(Math.max(0, i - 2), i + 1).filter(x => x != null); return w.length ? w.reduce((a, b) => a + b, 0) / w.length : null; });
     series.forEach(sr => { sr.values = avg(sr.values); });
   }
-  MI.lineChart($('main-chart'), { periods: cur.periods, series, format: m.format, height: 320, zeroBase: ['int'].includes(m.format), label: m.label + ' over time' });
+  MI.lineChart($('main-chart'), { periods: cur.periods, series, format: m.format, height: 320, zeroBase: ['int'].includes(m.format), label: m.label + ' over time',
+    onClick: (i, k) => drillMonth(k ? MI.shiftMonth(cur.periods[i], -12) : cur.periods[i], state.area, series[k].values[i], state.smooth ? 'Value on chart is a 3-month average' : '') });
   const lg = $('main-legend'); lg.textContent = '';
   series.forEach(s => { const sp = MI.el('span'); const sw = MI.el('i', { class: 'mi-sw' }); sw.style.background = s.color; sp.appendChild(sw); sp.appendChild(document.createTextNode(s.name)); lg.appendChild(sp); });
 }
@@ -380,7 +397,8 @@ async function renderCompare() {
     const map = Object.fromEntries(s.periods.map((p, k) => [p, s.values[k]]));
     return { name: areaLabel(areas[i]), values: periods.map(p => map[p] ?? null), color: COLORS[i], width: i ? 1.75 : 2.5 };
   });
-  MI.lineChart($('cmp-chart'), { periods, series, format: m.format, height: 260, zeroBase: false, label: 'Compare areas' });
+  MI.lineChart($('cmp-chart'), { periods, series, format: m.format, height: 260, zeroBase: false, label: 'Compare areas',
+    onClick: (i, k) => drillMonth(periods[i], areas[k], series[k].values[i]) });
 }
 
 async function renderRank() {
