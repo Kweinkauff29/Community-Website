@@ -12,7 +12,7 @@ import { readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { hasSqlite, freshDb } from './helpers/d1-sqlite.mjs';
 import { computePeriod, priceBand } from '../market-history/metrics.js';
-import { runQuery, buildPeriods, parseFilters, parseQuery, describeFilters, monthlyPI, piti, hai, handleExplore, HUD_MFI, QUERY_METRICS } from '../market-insights/query.js';
+import { runQuery, buildPeriods, parseFilters, parseQuery, describeFilters, monthlyPI, piti, hai, handleExplore, getPointListings, HUD_MFI, QUERY_METRICS } from '../market-insights/query.js';
 import { BadRequest } from '../market-insights/api.js';
 import { ALL_METRICS } from '../market-insights/metrics-meta.js';
 import { renderExplore } from '../market-insights/explore.js';
@@ -214,5 +214,37 @@ describe('explorer API', { skip: !hasSqlite() && 'sqlite3 not installed' }, () =
         const s2 = await handleExplore(db, new URL('http://x/api/market/subdivisions?q=pelican'), '2026-11');
         assert.ok(s2.results.length === 2);
         assert.equal(await handleExplore(db, new URL('http://x/api/market/nope'), '2026-11'), null);
+    });
+});
+
+describe('listings behind a data point', { skip: !hasSqlite() && 'sqlite3 not installed' }, () => {
+    const rows = makeRows();
+    const db = freshDb(...MIGS);
+    load(db, rows);
+    const ref = computePeriod(rows, '2025-05-01', '2025-05-31');
+    const get = qs => getPointListings(db, new URLSearchParams(qs));
+    test('counts match the chart for each kind of metric', async () => {
+        const all = ref.get('all|all|all');
+        assert.equal((await get('metric=median_sold_price&a=2025-05-01&b=2025-05-31')).total, all.units_sold);
+        assert.equal((await get('metric=new_listings&a=2025-05-01&b=2025-05-31')).total, all.new_listings);
+        assert.equal((await get('metric=new_contracts&a=2025-05-01&b=2025-05-31')).total, all.new_contracts);
+        assert.equal((await get('metric=unsold&a=2025-05-01&b=2025-05-31')).total, all.unsold);
+        assert.equal((await get('metric=active_inventory&a=2025-05-01&b=2025-05-31')).total, all.active_inventory);
+        assert.equal((await get('metric=pending_inventory&a=2025-05-01&b=2025-05-31')).total, all.pending_inventory);
+        assert.equal((await get('metric=months_supply&a=2025-05-01&b=2025-05-31')).total, all.active_inventory);
+    });
+    test('filters and one breakout group', async () => {
+        const seg = ref.get('county:Collier|condo|all');
+        const d = await get('metric=units_sold&a=2025-05-01&b=2025-05-31&county=Collier&type=condo');
+        assert.equal(d.total, seg.units_sold);
+        assert.ok(d.listings.every(x => x.StandardStatus === 'Closed' && x.CloseDate >= '2025-05-01' && x.CloseDate <= '2025-05-31'));
+        const band = await get('metric=units_sold&a=2025-05-01&b=2025-05-31&breakout=band&group=02');
+        assert.equal(band.total, ref.get('all|all|500k-1m').units_sold);
+    });
+    test('rejects bad input', async () => {
+        await assert.rejects(get('metric=units_sold&a=2025-05-01&b=2027-05-31'), BadRequest);
+        await assert.rejects(get("metric=units_sold&a=2025-05-01'&b=2025-05-31"), BadRequest);
+        await assert.rejects(get('metric=nope&a=2025-05-01&b=2025-05-31'), BadRequest);
+        await assert.rejects(get('metric=new_listings&a=2025-05-01&b=2025-05-31&breakout=cash&group=cash'), BadRequest);
     });
 });

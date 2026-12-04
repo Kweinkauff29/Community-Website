@@ -59,6 +59,7 @@ export function renderExplore({ member, hubUrl } = {}) {
         <div class="card-h"><div><h2 id="chart-h">Trend</h2><p class="muted" id="chart-note"></p></div></div>
         <div id="chart" class="ex-chart"></div>
         <div class="legend" id="legend"></div>
+        <p class="click-hint no-print">Click any point or bar to see the listings behind it.</p>
         <p class="how" id="how"></p>
       </section>
 
@@ -74,7 +75,18 @@ export function renderExplore({ member, hubUrl } = {}) {
       <p class="src">${SOURCE_NOTE}</p>
     </div>
   </div>
-</main>`;
+</main>
+<div class="dr-back" id="dr-back" hidden></div>
+<aside class="drawer" id="drawer" hidden aria-labelledby="dr-title" role="dialog" aria-modal="true">
+  <div class="dr-h">
+    <div><p class="eyebrow" id="dr-eyebrow">Listings</p><h2 id="dr-title"></h2><p class="muted" id="dr-sub"></p></div>
+    <div class="dr-act"><button class="btn ghost" id="dr-csv" type="button">${icon('download')}CSV</button>
+      <button class="icon-btn" id="dr-close" type="button" aria-label="Close">×</button></div>
+  </div>
+  <div class="dr-stats" id="dr-stats"></div>
+  <div class="dr-body"><table class="tbl dr-tbl" id="dr-tbl"></table></div>
+  <p class="dr-note" id="dr-note"></p>
+</aside>`;
 
     const script = `
 ${CLIENT_LIB}
@@ -148,6 +160,24 @@ const EXPLORE_CSS = `
 .defs dl { margin: 14px 0 0; display: grid; grid-template-columns: 240px 1fr; gap: 10px 18px; font-size: 13.5px; }
 .defs dt { font-weight: 700; } .defs dd { margin: 0; color: var(--mi-muted); }
 .src { font-size: 12px; color: var(--mi-muted); }
+.click-hint { font-size: 12.5px; color: var(--mi-muted); margin: 6px 0 0; }
+.dr-back { position: fixed; inset: 0; background: rgba(15, 23, 42, .35); z-index: 60; }
+.drawer { position: fixed; top: 0; right: 0; bottom: 0; width: min(980px, 100vw); background: var(--mi-surface); z-index: 61; box-shadow: var(--mi-shadow-lg); display: flex; flex-direction: column; padding: 22px 24px; }
+.dr-h { display: flex; justify-content: space-between; gap: 16px; align-items: flex-start; }
+.dr-h h2 { margin: 0; font-size: 22px; letter-spacing: -.01em; }
+.dr-act { display: flex; gap: 8px; }
+.dr-act .icon-btn { font-size: 22px; line-height: 1; }
+.dr-stats { display: flex; gap: 10px; flex-wrap: wrap; margin: 14px 0; }
+.dr-stats div { background: var(--mi-surface-2); border: 1px solid var(--mi-line); border-radius: 12px; padding: 10px 14px; min-width: 120px; }
+.dr-stats b { display: block; font-size: 18px; } .dr-stats span { font-size: 12px; color: var(--mi-muted); }
+.dr-body { flex: 1; overflow: auto; border: 1px solid var(--mi-line); border-radius: 12px; }
+.dr-tbl th { cursor: pointer; user-select: none; }
+.dr-tbl .l { text-align: left !important; } .dr-tbl td.l { white-space: normal; min-width: 150px; }
+.dr-tbl th[aria-sort="ascending"]::after { content: ' ▲'; } .dr-tbl th[aria-sort="descending"]::after { content: ' ▼'; }
+.dr-tbl tr.med td { background: var(--mi-accent-weak); }
+.dr-tbl td.tag span { display: inline-block; font-size: 11px; font-weight: 700; border-radius: 6px; padding: 2px 6px; margin-right: 4px; background: var(--mi-neutral-weak); color: var(--mi-muted); }
+.dr-note { font-size: 12.5px; color: var(--mi-muted); margin: 10px 0 0; }
+@media print { .drawer, .dr-back { display: none !important; } }
 .ex-grid > *, .ex-main > * { min-width: 0; }
 .ex-ctl .f { min-width: 0; max-width: 100%; }
 .seg { max-width: 100%; overflow-x: auto; scrollbar-width: none; }
@@ -423,13 +453,15 @@ function draw(r) {
     const rate = state.rate && state.metric !== 'mortgage_rate' ? Object.values(r.values)[0]?.mortgage_rate : null;
     if (state.rate && rate) { const it = MI.el('span'); const sw = MI.el('i', { class: 'dash' }); sw.style.borderColor = RATE_COLOR; it.appendChild(sw); it.appendChild(document.createTextNode('30-yr mortgage rate (right axis)')); legend.appendChild(it); }
     MI.lineChart($('chart'), { periods: per.map(p => p.id), labels: state.grain === 'month' || state.grain === 'week' ? null : per.map(p => p.label), series: ser.map(s => ({ ...s, width: ser.length > 4 ? 1.75 : 2.25, area: ser.length === 1 })), format: m.format, height: 340, label: m.label,
-      overlay: rate ? { name: '30-yr rate', values: rate, format: 'pct2raw', color: RATE_COLOR } : null });
+      overlay: rate ? { name: '30-yr rate', values: rate, format: 'pct2raw', color: RATE_COLOR } : null,
+      onClick: (i, k) => openDrill(r, i, ser[k]) });
   } else {
     const isDist = state.view === 'dist';
     $('chart-h').textContent = isDist ? 'Price distribution · ' + per[per.length - 1].label : 'Comparison · ' + per[per.length - 1].label;
     if (!isDist && state.breakout === 'none') note = 'Choose a breakout to compare groups side by side.';
     const i = per.length - 1;
-    MI.barChart($('chart'), { labels: ser.map(s => s.name), series: [{ name: m.label, color: 'var(--mi-accent)', values: ser.map(s => s.values[i]) }], format: m.format, height: 340, label: m.label });
+    MI.barChart($('chart'), { labels: ser.map(s => s.name), series: [{ name: m.label, color: 'var(--mi-accent)', values: ser.map(s => s.values[i]) }], format: m.format, height: 340, label: m.label,
+      onClick: j => openDrill(r, i, ser[j], isDist ? 'price' : state.breakout) });
   }
   $('chart-note').textContent = note;
   const how = $('how'); how.textContent = '';
@@ -489,6 +521,106 @@ $('act-png').onclick = async () => {
 };
 $('act-link').onclick = async () => { try { await navigator.clipboard.writeText(location.href); toast('Link copied'); } catch { toast('Copy the address bar to share'); } };
 $('act-print').onclick = () => window.print();
+
+/* ---------- listings behind a point ---------- */
+const DRILL_COLS = [
+  ['ListingId', 'MLS #', null], ['StandardStatus', 'Status', null], ['PropertySubType', 'Style', null],
+  ['place', 'Location', null], ['BedroomsTotal', 'Beds', 'int'], ['BathroomsTotalInteger', 'Baths', 'int'], ['LivingArea', 'Sq ft', 'int'],
+  ['OriginalListPrice', 'Original list', 'usd2'], ['ListPrice', 'List', 'usd2'], ['ClosePrice', 'Sold', 'usd2'],
+  ['ListingContractDate', 'Listed', 'date'], ['ContractDate', 'Contract', 'date'], ['CloseDate', 'Closed', 'date'], ['OffMarketDate', 'Off market', 'date'],
+  ['dom', 'Days to contract', 'int'], ['tags', 'Notes', null],
+];
+const DRILL_SHOW = {
+  sold: ['ListingId', 'PropertySubType', 'place', 'BedroomsTotal', 'BathroomsTotalInteger', 'LivingArea', 'OriginalListPrice', 'ClosePrice', 'ListingContractDate', 'ContractDate', 'CloseDate', 'dom', 'tags'],
+  listed: ['ListingId', 'StandardStatus', 'PropertySubType', 'place', 'BedroomsTotal', 'BathroomsTotalInteger', 'LivingArea', 'OriginalListPrice', 'ListPrice', 'ListingContractDate', 'tags'],
+  'went under contract': ['ListingId', 'StandardStatus', 'PropertySubType', 'place', 'BedroomsTotal', 'LivingArea', 'ListPrice', 'ListingContractDate', 'ContractDate', 'dom', 'tags'],
+  'came off the market unsold': ['ListingId', 'StandardStatus', 'PropertySubType', 'place', 'BedroomsTotal', 'LivingArea', 'OriginalListPrice', 'ListPrice', 'ListingContractDate', 'OffMarketDate', 'tags'],
+};
+let drill = null;
+const dayDiff = (a, b) => a && b ? Math.round((Date.parse(b) - Date.parse(a)) / 864e5) : null;
+const shortDate = d => d ? MI.monthLabel(d) : '—';
+function medianOf(xs) { const v = xs.filter(x => x != null).sort((a, b) => a - b); if (!v.length) return null; const m = v.length >> 1; return v.length % 2 ? v[m] : (v[m - 1] + v[m]) / 2; }
+
+async function openDrill(r, i, ser, breakoutKey) {
+  const p = r.periods[i];
+  const bo = breakoutKey || state.breakout;
+  const q = params({ metric: state.metric, a: p.a, b: p.b });
+  ['view', 'rate', 'from', 'to', 'grain', 'breakout'].forEach(k => q.delete(k));
+  if (bo !== 'none') { q.set('breakout', bo); q.set('group', ser.key); }
+  $('dr-title').textContent = 'Loading…'; $('dr-sub').textContent = ''; $('dr-stats').textContent = ''; $('dr-tbl').textContent = ''; $('dr-note').textContent = '';
+  $('dr-eyebrow').textContent = METRICS[state.metric].label + ' · ' + p.label;
+  $('drawer').hidden = false; $('dr-back').hidden = false; document.body.style.overflow = 'hidden';
+  $('dr-close').focus();
+  try {
+    const d = await MI.api('listings?' + q.toString());
+    d.listings.forEach(x => {
+      x.place = [x.SubdivisionName && titleCase(x.SubdivisionName), x.City && titleCase(x.City.trim()), x.PostalCode].filter(Boolean).join(', ');
+      x.dom = dayDiff(x.ListingContractDate, x.ContractDate);
+      x.tags = [x.SoldFinancingType === 'Cash' && d.kind === 'sold' ? 'Cash' : null, x.GulfAccessYN ? 'Gulf' : x.WaterfrontYN ? 'Water' : null, x.PoolPrivateYN ? 'Pool' : null, x.NewConstructionYN ? 'New' : null, x.Distressed ? 'Distressed' : null].filter(Boolean);
+    });
+    drill = { d, sort: null, dir: -1, label: (bo !== 'none' ? ser.name + ' · ' : '') + p.label };
+    const n = d.total;
+    $('dr-title').textContent = n.toLocaleString('en-US') + (n === 1 ? ' home ' : ' homes ') + d.kind + (d.family.startsWith('inventory') ? ' on ' + MI.monthLabel(d.b) : '');
+    $('dr-sub').textContent = titleFirst(d.summary) + (bo !== 'none' ? ' · ' + ser.name : '') + ' · ' + p.label;
+    const priceKey = d.kind === 'sold' ? 'ClosePrice' : d.kind === 'listed' || d.kind.startsWith('came') ? 'OriginalListPrice' : 'ListPrice';
+    const stats = [
+      ['Value on chart', MI.fmt(ser.values[i], METRICS[state.metric].format)],
+      ['Median price', MI.fmt(medianOf(d.listings.map(x => x[priceKey])), 'usd')],
+      ['Median sq ft', MI.fmt(medianOf(d.listings.map(x => x.LivingArea)), 'int')],
+    ];
+    if (d.kind === 'sold' || d.kind === 'went under contract') stats.push(['Median days to contract', MI.fmt(medianOf(d.listings.map(x => x.dom)), 'int')]);
+    for (const [l, v] of stats) { const b = MI.el('div'); b.appendChild(MI.el('b', {}, v)); b.appendChild(MI.el('span', {}, l)); $('dr-stats').appendChild(b); }
+    if (n > d.listings.length) $('dr-note').textContent = 'Showing the ' + d.listings.length + ' most recent of ' + n.toLocaleString('en-US') + '. Narrow the filters to see them all. Stats above are for the rows shown.';
+    else $('dr-note').textContent = 'Highlighted rows are the middle (median) ' + (d.kind === 'sold' ? 'sale' : 'listing') + ' by price. Street addresses are not stored; look up the MLS # in Matrix.';
+    drawDrill();
+  } catch (e) { $('dr-title').textContent = 'Could not load listings'; $('dr-sub').textContent = e.message; }
+}
+function drillCols() {
+  const show = DRILL_SHOW[drill.d.kind] || DRILL_SHOW.listed.concat(['ContractDate']);
+  return DRILL_COLS.filter(c => show.includes(c[0]));
+}
+function drawDrill() {
+  const t = $('dr-tbl'); t.textContent = '';
+  const cols = drillCols(), rows = drill.d.listings.slice();
+  if (drill.sort) rows.sort((a, b) => { const x = a[drill.sort], y = b[drill.sort]; return (x == null) - (y == null) || (x < y ? -1 : x > y ? 1 : 0) * drill.dir; });
+  const priceKey = drill.d.kind === 'sold' ? 'ClosePrice' : drill.d.kind === 'listed' || drill.d.kind.startsWith('came') ? 'OriginalListPrice' : 'ListPrice';
+  const pv = rows.map(x => x[priceKey]).filter(v => v != null).sort((a, b) => a - b), mid = pv.length >> 1;
+  const medSet = new Set(pv.length ? (pv.length % 2 ? [pv[mid]] : [pv[mid - 1], pv[mid]]) : []);
+  const th = MI.el('thead'), hr = MI.el('tr');
+  cols.forEach(([k, l]) => {
+    const h = MI.el('th', { scope: 'col', class: ['place', 'PropertySubType', 'ListingId', 'StandardStatus', 'tags'].includes(k) ? 'l' : '' }, l);
+    if (drill.sort === k) h.setAttribute('aria-sort', drill.dir > 0 ? 'ascending' : 'descending');
+    if (k !== 'tags') h.onclick = () => { drill.dir = drill.sort === k ? -drill.dir : -1; drill.sort = k; drawDrill(); };
+    hr.appendChild(h);
+  });
+  th.appendChild(hr); t.appendChild(th);
+  const tb = MI.el('tbody');
+  for (const x of rows) {
+    const tr = MI.el('tr');
+    if (x[priceKey] != null && medSet.has(x[priceKey])) tr.className = 'med';
+    for (const [k, , f] of cols) {
+      const td = MI.el('td', { class: ['place', 'PropertySubType', 'ListingId', 'StandardStatus', 'tags'].includes(k) ? 'l' : '' });
+      if (k === 'tags') { td.className = 'tag l'; x.tags.forEach(g => td.appendChild(MI.el('span', {}, g))); }
+      else if (f === 'date') td.textContent = shortDate(x[k]);
+      else if (f) td.textContent = x[k] == null ? '—' : MI.fmt(x[k], f);
+      else td.textContent = k === 'PropertySubType' ? (x[k] || '—').replace('Single Family Residence', 'Single family') : (x[k] ?? '—');
+      tr.appendChild(td);
+    }
+    tb.appendChild(tr);
+  }
+  t.appendChild(tb);
+}
+function closeDrill() { $('drawer').hidden = true; $('dr-back').hidden = true; document.body.style.overflow = ''; }
+$('dr-close').onclick = closeDrill; $('dr-back').onclick = closeDrill;
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('drawer').hidden) closeDrill(); });
+$('dr-csv').onclick = () => {
+  if (!drill) return;
+  const cols = drillCols();
+  const cell = v => { const s = v == null ? '' : Array.isArray(v) ? v.join(' ') : String(v); return /[",\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
+  const lines = [cols.map(c => c[1]).join(','), ...drill.d.listings.map(x => cols.map(([k]) => cell(x[k])).join(','))];
+  lines.push('', cell($('dr-title').textContent + ' · ' + $('dr-sub').textContent), cell(SOURCE));
+  save(new Blob([lines.join('\n')], { type: 'text/csv' }), ('listings-' + drill.label).replace(/[^a-z0-9-]+/gi, '-').toLowerCase() + '.csv');
+};
 
 function defs() {
   const dl = $('defs');

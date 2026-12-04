@@ -174,6 +174,17 @@ const MI = (() => {
       };
       const leave = () => { tip.style.display = 'none'; cross.setAttribute('visibility', 'hidden'); dots.forEach(d => d.setAttribute('visibility', 'hidden')); if (opts.onHover) opts.onHover(null); };
       svg.onmousemove = move; svg.ontouchstart = move; svg.ontouchmove = move; svg.onmouseleave = leave;
+      if (opts.onClick) {
+        svg.style.cursor = 'pointer';
+        svg.onclick = ev => {
+          const r = svg.getBoundingClientRect();
+          const x = ev.clientX - r.left, y = (ev.clientY - r.top) * (H / r.height);
+          const i = Math.max(0, Math.min(n - 1, Math.round((x * (W / r.width) - padL) / ((W - padL - padR) / Math.max(1, n - 1)))));
+          let best = 0, dist = Infinity;
+          opts.series.forEach((ser, k) => { const v = ser.values[i]; if (v != null && Math.abs(Y(v) - y) < dist) { dist = Math.abs(Y(v) - y); best = k; } });
+          opts.onClick(i, best);
+        };
+      }
     };
     draw();
     if (host._ro) host._ro.disconnect();
@@ -225,6 +236,7 @@ const MI = (() => {
           svg.appendChild(s('rect', { x: x + 1, y: top, width: Math.max(2, bw - 2), height: h, rx: 3, fill: ser.color }));
         });
         const hit = s('rect', { x: padL + slot * i, y: padT, width: slot, height: H - padT - padB, fill: 'transparent' });
+        if (opts.onClick) { hit.style.cursor = 'pointer'; hit.onclick = () => opts.onClick(i, 0); }
         hit.onmouseenter = hit.ontouchstart = () => {
           tip.textContent = '';
           tip.appendChild(el('div', { class: 'mi-tip-h' }, l));

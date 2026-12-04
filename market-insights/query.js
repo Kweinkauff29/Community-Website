@@ -556,6 +556,62 @@ export function parseQuery(params, latest) {
     return { grain, periods, filters: parseFilters(params), breakout: params.get('breakout') || 'none', metrics, groups };
 }
 
+/* ---------------- listings behind a data point ---------------- */
+
+// Which rows a metric counts, for the drill-down. Derived metrics show the sales they are built on.
+const DRILL_FAMILY = {
+    months_supply: 'inventory_active', absorption_rate: 'closed', replenishment_rate: 'listed',
+    mortgage_rate: 'closed', est_piti: 'closed', hai: 'closed',
+    active_inventory: 'inventory_active', pending_inventory: 'inventory_pending',
+};
+const DRILL_COLS = `ListingId, StandardStatus, MlsStatus, PropertySubType, City, PostalCode, SubdivisionName,
+    BedroomsTotal, BathroomsTotalInteger, LivingArea, LotSizeAcres, YearBuilt, ListPrice, OriginalListPrice, ClosePrice,
+    ListingContractDate, ContractDate, CloseDate, OffMarketDate, SoldFinancingType, GulfAccessYN, WaterfrontYN, PoolPrivateYN, NewConstructionYN, Distressed`;
+const DRILL_LIMIT = 500;
+
+/**
+ * The listings counted in one data point: same filters, the period [a, b], optionally one breakout group.
+ * Members only (the worker never serves this to embeds). At most 500 rows; `total` says how many there are.
+ */
+export async function getPointListings(db, params) {
+    const metric = params.get('metric') || 'median_sold_price';
+    if (!QUERY_METRICS[metric]) throw new BadRequest(`unknown metric: ${metric}`);
+    const a = params.get('a'), b = params.get('b');
+    if (!DAY_RE.test(a || '') || !DAY_RE.test(b || '') || a > b || Date.parse(b) - Date.parse(a) > 366 * 86400000) throw new BadRequest('a and b must be a date range of a year or less');
+    const breakout = BREAKOUTS[params.get('breakout') || 'none'];
+    if (!breakout) throw new BadRequest('unknown breakout');
+    const group = params.get('group');
+    if (group != null && !TEXT_RE.test(group)) throw new BadRequest('bad group');
+    const filters = parseFilters(params);
+    const fam = DRILL_FAMILY[metric] || QUERY_METRICS[metric].family;
+
+    let where, price, order;
+    if (fam === 'inventory_active' || fam === 'inventory_pending') {
+        price = 'ListPrice';
+        where = `Removed = 0 AND ListingContractDate <= '${b}' AND (StandardStatus IN ${LIVE} OR OffMarketDate > '${b}')
+            AND ${fam === 'inventory_pending' ? `ContractDate <= '${b}'` : `(ContractDate IS NULL OR ContractDate > '${b}')`}`;
+        order = 'ListPrice DESC';
+    } else {
+        const F = FAMILY[fam];
+        price = F.price;
+        where = `Removed = 0 AND ${F.where} AND ${F.date} BETWEEN '${a}' AND '${b}'`;
+        order = `${F.date} DESC, ${F.price} DESC`;
+    }
+    const f = filterSql(filters, price);
+    if (group != null && breakout !== BREAKOUTS.none) {
+        if (breakout.closedOnly && fam !== 'closed') throw new BadRequest('that breakout only splits sales');
+        f.sql += ` AND ${breakout.sql(price)} = ?`;
+        f.binds.push(group);
+    }
+    const [{ results }, cnt] = await Promise.all([
+        db.prepare(`SELECT ${DRILL_COLS} FROM listing WHERE ${where}${f.sql} ORDER BY ${order} LIMIT ${DRILL_LIMIT}`).bind(...f.binds).all(),
+        db.prepare(`SELECT COUNT(*) AS n FROM listing WHERE ${where}${f.sql}`).bind(...f.binds).first(),
+    ]);
+    const kind = { closed: 'sold', listed: 'listed', contracts: 'went under contract', unsold: 'came off the market unsold',
+        inventory_active: 'were active', inventory_pending: 'were under contract' }[fam];
+    return { metric, family: fam, kind, a, b, total: cnt?.n ?? 0, limit: DRILL_LIMIT, summary: describeFilters(filters), listings: results || [] };
+}
+
 /* ---------------- API ---------------- */
 
 /** Filter choices: cities, ZIPs and MLS areas with sales in the last two years (cleaned, no stray places). */
@@ -586,7 +642,7 @@ export async function searchSubdivisions(db, text) {
     return { results: (results || []).map(r => ({ value: r.v, label: areaLabel(`city:${r.v}`), listings: r.n })) };
 }
 
-/** Routes /api/market/query, /lists and /subdivisions. Returns null for other paths. */
+/** Routes /api/market/query, /lists, /subdivisions and /listings. Returns null for other paths. */
 export async function handleExplore(db, url, latest) {
     const path = url.pathname.replace(/^\/api\/market\/?/, '');
     if (path === 'query') {
@@ -597,5 +653,6 @@ export async function handleExplore(db, url, latest) {
     }
     if (path === 'lists') return getLists(db, latest);
     if (path === 'subdivisions') return searchSubdivisions(db, url.searchParams.get('q'));
+    if (path === 'listings') return getPointListings(db, url.searchParams);
     return null;
 }
