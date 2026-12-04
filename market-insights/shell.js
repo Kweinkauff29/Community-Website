@@ -11,6 +11,7 @@ const FONT = '<link rel="preconnect" href="https://fonts.googleapis.com"><link r
 
 const TABS = [
     { key: 'dashboard', href: '/', label: 'Dashboard', icon: 'chart' },
+    { key: 'explore', href: '/explore', label: 'Explorer', icon: 'grid' },
     { key: 'flyers', href: '/flyers', label: 'Flyer studio', icon: 'image' },
     { key: 'branding', href: '/branding', label: 'My branding', icon: 'palette' },
 ];

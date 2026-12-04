@@ -14,12 +14,14 @@
  * Vars/secrets: HUB_URL, HUB_LAUNCH_SECRET (shared with the Member Hub), DEV_LOGIN (local only).
  */
 
-import { handleApi, getEmbedData, BadRequest } from './api.js';
+import { handleApi, getEmbedData, BadRequest, latestCompleteMonth } from './api.js';
+import { handleExplore } from './query.js';
 import { renderPage } from './ui.js';
 import { renderEmbed } from './embed.js';
 import { renderSignin } from './shell.js';
 import { renderBranding } from './branding.js';
 import { renderFlyers } from './flyers.js';
+import { renderExplore } from './explore.js';
 import { verifyLaunch, startSession, currentMember, endSession, sessionCookie, safeNext, devLoginAllowed, randomToken } from './auth.js';
 import { handleMe, profileView, loadAgentBrand, serveAsset, Invalid } from './profile.js';
 
@@ -122,7 +124,7 @@ function hubLaunchUrl(env, next) {
     return hub ? `${hub}/api/tools/market-insights/launch?next=${encodeURIComponent(safeNext(next))}` : '/signin';
 }
 
-const MEMBER_PAGES = { '/': renderPage, '/flyers': renderFlyers, '/branding': renderBranding };
+const MEMBER_PAGES = { '/': renderPage, '/explore': renderExplore, '/flyers': renderFlyers, '/branding': renderBranding };
 const WRITE_ROUTES = /^\/(auth\/logout|api\/me(\/asset(\/(photo|logo|hub-photo))?)?)$/;
 
 export default {
@@ -202,7 +204,7 @@ export default {
             if (method !== 'GET' && method !== 'HEAD') return json({ error: 'method not allowed' }, 405);
             return cachedApi(req, ctx, async () => {
                 try {
-                    const body = await handleApi(env.HISTORY, url);
+                    const body = await handleApi(env.HISTORY, url) ?? await handleExplore(env.HISTORY, url, latestCompleteMonth());
                     return body ? json(body) : json({ error: 'not found' }, 404);
                 } catch (err) {
                     if (err instanceof BadRequest) return json({ error: err.message }, 400);

@@ -119,3 +119,29 @@ export async function takeApiCall(db, job, dailyCap, now = new Date()) {
         .bind(hour, job).run();
     return true;
 }
+
+export const FRED_RATE_URL = 'https://fred.stlouisfed.org/graph/fredgraph.csv?id=MORTGAGE30US';
+
+/** Parses FRED's CSV ("observation_date,MORTGAGE30US" then "2026-11-26,6.21"). Skips "." (missing) rows. */
+export function parseFredCsv(text) {
+    const out = [];
+    for (const line of String(text).split(/\r?\n/).slice(1)) {
+        const [d, v] = line.split(',');
+        const rate = Number(v);
+        if (/^\d{4}-\d{2}-\d{2}$/.test(d) && Number.isFinite(rate) && rate > 0 && rate < 30) out.push([d, rate]);
+    }
+    return out;
+}
+
+/**
+ * Refreshes the weekly 30-year rate from FRED (one small public request; not Bridge).
+ * Keeps the last 10 years. Returns rows written; an empty or failed answer changes nothing.
+ */
+export async function updateMortgageRates(db, fetchFn = fetch) {
+    const res = await fetchFn(FRED_RATE_URL, { headers: { 'User-Agent': 'market-insights' } });
+    if (!res.ok) throw new Error(`FRED ${res.status}`);
+    const cutoff = `${new Date().getUTCFullYear() - 10}-01-01`;
+    const rows = parseFredCsv(await res.text()).filter(([d]) => d >= cutoff);
+    if (!rows.length) return 0;
+    return runBatches(db, rows.map(([d, r]) => db.prepare('INSERT OR REPLACE INTO mortgage_rate (week, rate) VALUES (?, ?)').bind(d, r)));
+}

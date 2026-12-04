@@ -11,7 +11,7 @@
 
 import { BRIDGE_PROPERTY_ENDPOINT, fetchBridgeOData } from './bridge.js';
 import { HISTORY_SELECT_FIELDS, HISTORY_COUNTIES } from '../market-history/history.js';
-import { writeHistoryPage, markRemoved, runNightly } from '../market-history/jobs.js';
+import { writeHistoryPage, markRemoved, runNightly, updateMortgageRates } from '../market-history/jobs.js';
 
 const CATCH_UP_MAX_PAGES = 50;   // 10,000 records; a normal day changes about 2,800 in the three counties and beyond
 const PAGE = 200;
@@ -103,6 +103,11 @@ export async function runMarketHistoryNightly(env, now = new Date()) {
     } catch (err) {
         out.status = 'failure';
         out.error = err.message;
+    }
+    try {
+        out.mortgageRates = await updateMortgageRates(env.HISTORY);
+    } catch (err) {
+        out.mortgageRatesError = err.message;  // the overlay just shows the last rates we have
     }
     (out.status === 'success' ? console.log : console.error)(JSON.stringify(out));
     return out;

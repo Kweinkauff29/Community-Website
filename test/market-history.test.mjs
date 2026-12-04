@@ -7,16 +7,17 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, readdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { toHistoryRow, isHistoryRecord, contractDate, typeGroup, historyInsertSql, sqlLiteral, HISTORY_SELECT_FIELDS } from '../market-history/history.js';
 import { computePeriod, computeSnapshot, inventoryState, segmentKeys, priceBand, median, monthRange, weekRange } from '../market-history/metrics.js';
-import { writeHistoryPage, markRemoved, runNightly, runMonthlyAggregates, takeApiCall } from '../market-history/jobs.js';
+import { writeHistoryPage, markRemoved, runNightly, runMonthlyAggregates, takeApiCall, updateMortgageRates, parseFredCsv, FRED_RATE_URL } from '../market-history/jobs.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
-const SCHEMA = join(here, '..', 'market-history', 'migrations', '0001_market_history.sql');
+const MIGRATIONS = join(here, '..', 'market-history', 'migrations');
+const SCHEMA_FILES = readdirSync(MIGRATIONS).filter(f => f.endsWith('.sql')).sort().map(f => join(MIGRATIONS, f));
 let hasSqlite = true;
 try { execFileSync('sqlite3', ['--version']); } catch { hasSqlite = false; }
 
@@ -42,7 +43,7 @@ function d1(file) {
 
 function freshDb() {
     const file = join(mkdtempSync(join(tmpdir(), 'mh-')), 'h.db');
-    execFileSync('sqlite3', [file, `.read ${SCHEMA}`]);
+    for (const f of SCHEMA_FILES) execFileSync('sqlite3', [file, `.read ${f}`]);
     return { file, db: d1(file) };
 }
 
@@ -273,13 +274,26 @@ describe('sneak-idx-sync wiring', { skip: !hasSqlite && 'sqlite3 not installed' 
         const { db } = freshDb();
         const realFetch = globalThis.fetch;
         let calls = 0;
-        globalThis.fetch = async () => { calls++; throw new Error('should not call Bridge'); };
+        let fred = 0;
+        globalThis.fetch = async (url) => {
+            if (String(url).startsWith(FRED_RATE_URL)) { fred++; return new Response('observation_date,MORTGAGE30US\n2026-11-26,6.21\n2026-11-19,.\n'); }
+            calls++; throw new Error('should not call Bridge');
+        };
         try {
             const res = await runMarketHistoryNightly({ HISTORY: db }, new Date('2026-12-03T07:30:00Z'));
             assert.equal(res.status, 'success');
+            assert.equal(res.mortgageRates, 1);
         } finally {
             globalThis.fetch = realFetch;
         }
         assert.equal(calls, 0);
+        assert.equal(fred, 1);
+    });
+
+    test('FRED rates: bad rows skipped, a failed fetch changes nothing', async () => {
+        assert.deepEqual(parseFredCsv('observation_date,MORTGAGE30US\n2026-11-26,6.21\n2026-11-19,.\nbad,7\n2026-11-12,99'), [['2026-11-26', 6.21]]);
+        const { db } = freshDb();
+        await assert.rejects(updateMortgageRates(db, async () => new Response('no', { status: 500 })));
+        assert.equal(await updateMortgageRates(db, async () => new Response('observation_date,MORTGAGE30US\n')), 0);
     });
 });

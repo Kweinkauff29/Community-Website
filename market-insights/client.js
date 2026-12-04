@@ -25,6 +25,8 @@ const MI = (() => {
       case 'int': return Math.round(v).toLocaleString('en-US');
       case 'pct1': return (v * 100).toFixed(1) + '%';
       case 'dec1': return v.toFixed(1);
+      case 'dec0': return Math.round(v).toLocaleString('en-US');
+      case 'pct2raw': return v.toFixed(2) + '%';
       case 'days': return Math.round(v) + (Math.round(v) === 1 ? ' day' : ' days');
       case 'sqft': return Math.round(v).toLocaleString('en-US') + ' sq ft';
       default: return String(v);
@@ -35,6 +37,8 @@ const MI = (() => {
     if (f === 'usd' || f === 'usd2') return v >= 1e9 ? '$' + (v / 1e9).toFixed(1) + 'B' : v >= 1e6 ? '$' + (v / 1e6).toFixed(1) + 'M' : v >= 1e3 ? '$' + Math.round(v / 1e3) + 'K' : '$' + Math.round(v);
     if (f === 'pct1') return Math.round(v * 1000) / 10 + '%';
     if (f === 'dec1') return v.toFixed(1);
+    if (f === 'pct2raw') return v.toFixed(1) + '%';
+    if (f === 'dec0') return String(Math.round(v));
     if (f === 'int' || f === 'days' || f === 'sqft') return v >= 1e3 ? (v / 1e3).toFixed(v >= 1e4 ? 0 : 1) + 'K' : String(Math.round(v));
     return String(v);
   }
@@ -82,9 +86,11 @@ const MI = (() => {
     host.appendChild(tip);
     const svg = s('svg', { role: 'img', 'aria-label': opts.label || 'Chart' });
     host.appendChild(svg);
+    const lab = (i, short) => opts.labels ? opts.labels[i] : monthLabel(opts.periods[i], short);
+    const ov = opts.overlay && opts.overlay.values.some(v => v != null) ? opts.overlay : null;
     const draw = () => {
       const W = Math.max(host.clientWidth, 280), H = opts.height || 300;
-      const padL = 56, padR = 30, padT = 12, padB = 30;
+      const padL = 56, padR = ov ? 50 : 30, padT = 12, padB = 30;
       svg.setAttribute('viewBox', '0 0 ' + W + ' ' + H);
       svg.setAttribute('height', H); svg.style.width = '100%'; svg.style.height = H + 'px';
       svg.textContent = '';
@@ -107,9 +113,20 @@ const MI = (() => {
       opts.periods.forEach((p, i) => {
         if (i % every && i !== n - 1) return;
         if (i !== n - 1 && n - 1 - i < every * 0.6) return;
-        g.appendChild(s('text', { x: X(i), y: H - 8, 'text-anchor': 'middle' }, monthLabel(p, true)));
+        g.appendChild(s('text', { x: X(i), y: H - 8, 'text-anchor': 'middle' }, lab(i, true)));
       });
       svg.appendChild(g);
+      let OY = null;
+      if (ov) {
+        const ovals = ov.values.filter(v => v != null);
+        const ot = niceTicks(Math.min(...ovals) * 0.95, Math.max(...ovals) * 1.05, 4);
+        const o0 = ot[0], o1 = ot[ot.length - 1];
+        OY = v => padT + (1 - (v - o0) / (o1 - o0 || 1)) * (H - padT - padB);
+        ot.forEach(t => g.appendChild(s('text', { x: W - padR + 8, y: OY(t) + 4, 'text-anchor': 'start', fill: ov.color }, axisFmt(t, ov.format))));
+        let d = '', pen = false;
+        ov.values.forEach((v, i) => { if (v == null) { pen = false; return; } d += (pen ? 'L' : 'M') + X(i).toFixed(1) + ' ' + OY(v).toFixed(1); pen = true; });
+        svg.appendChild(s('path', { d, fill: 'none', stroke: ov.color, 'stroke-width': 1.75, 'stroke-dasharray': '2 4', 'stroke-linecap': 'round' }));
+      }
       opts.series.forEach(ser => {
         let d = '', pen = false;
         ser.values.forEach((v, i) => {
@@ -132,7 +149,7 @@ const MI = (() => {
         const i = Math.max(0, Math.min(n - 1, Math.round((x - padL) / ((W - padL - padR) / Math.max(1, n - 1)))));
         cross.setAttribute('x1', X(i)); cross.setAttribute('x2', X(i)); cross.setAttribute('visibility', 'visible');
         tip.textContent = '';
-        tip.appendChild(el('div', { class: 'mi-tip-h' }, monthLabel(opts.periods[i])));
+        tip.appendChild(el('div', { class: 'mi-tip-h' }, lab(i, false)));
         opts.series.forEach((ser, k) => {
           const v = ser.values[i];
           dots[k].setAttribute('visibility', v == null ? 'hidden' : 'visible');
@@ -143,6 +160,13 @@ const MI = (() => {
           row.appendChild(el('b', {}, fmt(v, opts.format)));
           tip.appendChild(row);
         });
+        if (ov) {
+          const row = el('div', { class: 'mi-tip-r' });
+          const sw = el('span', { class: 'mi-sw' }); sw.style.background = ov.color;
+          row.appendChild(sw); row.appendChild(el('span', {}, ov.name + ' '));
+          row.appendChild(el('b', {}, fmt(ov.values[i], ov.format)));
+          tip.appendChild(row);
+        }
         tip.style.display = 'block';
         const tx = X(i) + 14 + tip.offsetWidth > W ? X(i) - tip.offsetWidth - 14 : X(i) + 14;
         tip.style.left = tx + 'px'; tip.style.top = padT + 'px';
@@ -155,6 +179,104 @@ const MI = (() => {
     if (host._ro) host._ro.disconnect();
     host._ro = new ResizeObserver(() => draw());
     host._ro.observe(host);
+  }
+
+  /**
+   * Grouped column chart. opts: { labels, series: [{ name, values, color }], format, height, label }
+   * Hovering a column group shows every series' value.
+   */
+  function barChart(host, opts) {
+    host.textContent = '';
+    host.classList.add('mi-chart');
+    const tip = el('div', { class: 'mi-tip', role: 'status' });
+    host.appendChild(tip);
+    const svg = s('svg', { role: 'img', 'aria-label': opts.label || 'Chart' });
+    host.appendChild(svg);
+    const draw = () => {
+      const W = Math.max(host.clientWidth, 280), H = opts.height || 300;
+      const n = opts.labels.length;
+      const rot = n > 6 && (W - 60) / n < 90;
+      const padL = 56, padR = 16, padT = 16, padB = rot ? 78 : 34;
+      svg.setAttribute('viewBox', '0 0 ' + W + ' ' + H);
+      svg.setAttribute('height', H); svg.style.width = '100%'; svg.style.height = H + 'px';
+      svg.textContent = '';
+      const all = opts.series.flatMap(x => x.values).filter(v => v != null);
+      if (!all.length) { svg.appendChild(s('text', { x: W / 2, y: H / 2, 'text-anchor': 'middle', class: 'mi-empty' }, 'No data for this selection')); return; }
+      const lo = Math.min(0, ...all), hi = Math.max(0, ...all);
+      const ticks = niceTicks(lo, hi, 4), y0 = ticks[0], y1 = ticks[ticks.length - 1];
+      const Y = v => padT + (1 - (v - y0) / (y1 - y0 || 1)) * (H - padT - padB);
+      const g = s('g', { class: 'mi-grid' });
+      ticks.forEach(t => {
+        g.appendChild(s('line', { x1: padL, x2: W - padR, y1: Y(t), y2: Y(t) }));
+        g.appendChild(s('text', { x: padL - 8, y: Y(t) + 4, 'text-anchor': 'end' }, axisFmt(t, opts.format)));
+      });
+      svg.appendChild(g);
+      const slot = (W - padL - padR) / n, k = opts.series.length;
+      const bw = Math.min(46, slot * 0.72 / k);
+      opts.labels.forEach((l, i) => {
+        const cx = padL + slot * (i + 0.5);
+        const t = s('text', rot ? { x: cx, y: H - padB + 14, 'text-anchor': 'end', transform: 'rotate(-35 ' + cx + ' ' + (H - padB + 14) + ')' } : { x: cx, y: H - 10, 'text-anchor': 'middle' }, l.length > 22 ? l.slice(0, 21) + '…' : l);
+        g.appendChild(t);
+        opts.series.forEach((ser, j) => {
+          const v = ser.values[i];
+          if (v == null) return;
+          const x = cx - (bw * k) / 2 + j * bw;
+          const top = Math.min(Y(v), Y(0)), h = Math.max(1, Math.abs(Y(v) - Y(0)));
+          svg.appendChild(s('rect', { x: x + 1, y: top, width: Math.max(2, bw - 2), height: h, rx: 3, fill: ser.color }));
+        });
+        const hit = s('rect', { x: padL + slot * i, y: padT, width: slot, height: H - padT - padB, fill: 'transparent' });
+        hit.onmouseenter = hit.ontouchstart = () => {
+          tip.textContent = '';
+          tip.appendChild(el('div', { class: 'mi-tip-h' }, l));
+          opts.series.forEach(ser => {
+            const row = el('div', { class: 'mi-tip-r' });
+            const sw = el('span', { class: 'mi-sw' }); sw.style.background = ser.color;
+            row.appendChild(sw); row.appendChild(el('span', {}, ser.name + ' '));
+            row.appendChild(el('b', {}, fmt(ser.values[i], opts.format)));
+            tip.appendChild(row);
+          });
+          tip.style.display = 'block';
+          const tx = cx + 14 + tip.offsetWidth > W ? cx - tip.offsetWidth - 14 : cx + 14;
+          tip.style.left = tx + 'px'; tip.style.top = padT + 'px';
+        };
+        svg.appendChild(hit);
+      });
+      svg.onmouseleave = () => { tip.style.display = 'none'; };
+    };
+    draw();
+    if (host._ro) host._ro.disconnect();
+    host._ro = new ResizeObserver(() => draw());
+    host._ro.observe(host);
+  }
+
+  /** PNG of a chart's SVG with theme colors resolved (CSS variables don't survive serialization). */
+  async function chartPng(svg, title, footer) {
+    const cs = getComputedStyle(document.documentElement);
+    const resolve = v => v && v.includes('var(') ? v.replace(/var\((--[\w-]+)\)/g, (_, n) => cs.getPropertyValue(n).trim()) : v;
+    const clone = svg.cloneNode(true);
+    const src = [svg, ...svg.querySelectorAll('*')], dst = [clone, ...clone.querySelectorAll('*')];
+    src.forEach((n, i) => {
+      const c = getComputedStyle(n), d = dst[i];
+      for (const a of ['fill', 'stroke']) { const v = d.getAttribute(a); d.setAttribute(a, v ? resolve(v) : c[a]); }
+      if (n.tagName === 'text') { d.setAttribute('font-family', 'Inter, Arial, sans-serif'); d.setAttribute('font-size', c.fontSize); d.setAttribute('font-weight', c.fontWeight); }
+      if (c.visibility === 'hidden' || d.getAttribute('visibility') === 'hidden') d.remove();
+    });
+    const vb = svg.viewBox.baseVal, scale = 2, head = 56, foot = 34;
+    clone.setAttribute('width', vb.width); clone.setAttribute('height', vb.height);
+    clone.setAttribute('xmlns', SVGNS);
+    const url = URL.createObjectURL(new Blob([new XMLSerializer().serializeToString(clone)], { type: 'image/svg+xml' }));
+    const img = new Image();
+    await new Promise((ok, bad) => { img.onload = ok; img.onerror = bad; img.src = url; });
+    const cv = document.createElement('canvas');
+    cv.width = (vb.width + 40) * scale; cv.height = (vb.height + head + foot) * scale;
+    const x = cv.getContext('2d');
+    x.scale(scale, scale);
+    x.fillStyle = cs.getPropertyValue('--mi-surface').trim() || '#fff'; x.fillRect(0, 0, vb.width + 40, vb.height + head + foot);
+    x.fillStyle = cs.getPropertyValue('--mi-text').trim() || '#000'; x.font = '700 17px Inter, Arial, sans-serif'; x.fillText(title.slice(0, 110), 20, 30);
+    x.drawImage(img, 20, head, vb.width, vb.height);
+    x.fillStyle = cs.getPropertyValue('--mi-muted').trim() || '#666'; x.font = '11px Inter, Arial, sans-serif'; x.fillText(footer.slice(0, 160), 20, vb.height + head + 22);
+    URL.revokeObjectURL(url);
+    return new Promise(ok => cv.toBlob(ok, 'image/png'));
   }
 
   function sparkline(values, color) {
@@ -187,7 +309,7 @@ const MI = (() => {
     return new Date(Date.UTC(y, m - 1 + n, 1)).toISOString().slice(0, 7);
   }
 
-  return { fmt, delta, monthLabel, lineChart, sparkline, api, el, shiftMonth };
+  return { fmt, delta, monthLabel, lineChart, barChart, chartPng, sparkline, api, el, shiftMonth };
 })();
 `;
 

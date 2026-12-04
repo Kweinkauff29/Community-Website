@@ -12,7 +12,7 @@ export const HISTORY_PROPERTY_TYPES = new Set(['Residential']);
 // Fields to add to the sync's $select so one pull feeds both the site and the history.
 export const HISTORY_SELECT_FIELDS = [
     'ListingKey', 'ListingId', 'StandardStatus', 'MlsStatus', 'PropertyType', 'PropertySubType',
-    'CountyOrParish', 'City', 'PostalCode', 'SubdivisionName',
+    'CountyOrParish', 'City', 'PostalCode', 'SubdivisionName', 'MLSAreaMajor',
     'ListPrice', 'OriginalListPrice', 'ClosePrice', 'CloseDate', 'ListingContractDate',
     'PurchaseContractDate', 'ContingentDate', 'BSAOR_PendingSaleDate', 'ContractStatusChangeDate',
     'OffMarketDate', 'StatusChangeTimestamp', 'ModificationTimestamp',
@@ -43,6 +43,12 @@ export function typeGroup(subType) {
 export function contractDate(rec) {
     for (const f of CONTRACT_DATE_FIELDS) if (rec[f]) return day(rec[f]);
     return null;
+}
+
+/** MLS area as the feed gives it ("BN01 - Bonita Beach"), trimmed. Kept whole: some codes repeat across areas. */
+export function areaCode(v) {
+    const s = String(v ?? '').replace(/\s+/g, ' ').trim();
+    return s ? s.slice(0, 80) : null;
 }
 
 export function day(v) {
@@ -92,6 +98,7 @@ export function toHistoryRow(rec) {
         City: rec.City ?? null,
         PostalCode: rec.PostalCode ? String(rec.PostalCode).slice(0, 5) : null,
         SubdivisionName: rec.SubdivisionName ?? null,
+        MLSAreaMajor: areaCode(rec.MLSAreaMajor),
         ListPrice: num(rec.ListPrice),
         OriginalListPrice: num(rec.OriginalListPrice),
         ClosePrice: num(rec.ClosePrice),

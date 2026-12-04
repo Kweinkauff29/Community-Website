@@ -65,3 +65,26 @@ export const BANDS = {
 };
 
 export const SOURCE_NOTE = 'Source: Southwest Florida MLS data via the Coconut Coast Organization of REALTORS®. Residential sales in Lee, Collier and Hendry counties; leases excluded. Deemed reliable but not guaranteed.';
+
+/**
+ * Metrics only the explorer engine (query.js) computes; they are not columns of agg_period.
+ * The explorer shows METRICS and these together (ALL_METRICS).
+ */
+export const EXTRA_METRICS = {
+    median_sold_ppacre: { label: 'Median price per acre', format: 'usd', good: null, group: 'Sales',
+        how: 'Middle of closing price divided by lot size in acres, for sales with a lot size.' },
+    avg_pct_from_list: { label: '% from list price received', format: 'pct1', good: 'up', group: 'Sales',
+        how: 'Average of (closing price − final list price) ÷ closing price. Negative means homes sold under list. Same typo filter as sale-to-list.' },
+    avg_pct_from_orig: { label: '% from original price received', format: 'pct1', good: 'up', group: 'Sales',
+        how: 'Average of (closing price − original list price) ÷ original list price. Negative means homes sold under their first asking price.' },
+    replenishment_rate: { label: 'Replenishment rate', format: 'pct1', good: null, group: 'Supply',
+        how: 'New listings ÷ (new contracts + listings taken off unsold). Over 100% means listings are coming on faster than they leave, so inventory is building.' },
+    mortgage_rate: { label: '30-year mortgage rate', format: 'pct2raw', good: 'down', group: 'Affordability',
+        how: 'Freddie Mac 30-year fixed rate (FRED series MORTGAGE30US), averaged over the weeks in the period.' },
+    est_piti: { label: 'Est. monthly payment (PITI)', format: 'usd', good: 'down', group: 'Affordability',
+        how: 'Payment on the median sale price: 20% down, 30-year fixed at the period\'s average rate, plus property tax at 1.5% and insurance at 1.0% of price per year. These are estimates; actual taxes and insurance vary widely.' },
+    hai: { label: 'Housing affordability index', format: 'dec0', good: 'up', group: 'Affordability',
+        how: 'NAR method: HUD median family income ÷ income needed to buy the median-priced home (principal and interest at 25% of income, 20% down) × 100. Over 100 means a median-income family can afford the median home. Uses each county\'s own HUD income when one county is selected or the chart is broken out by county; otherwise Lee County\'s.' },
+};
+
+export const ALL_METRICS = { ...METRICS, ...EXTRA_METRICS };
