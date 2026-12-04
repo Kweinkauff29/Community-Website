@@ -108,8 +108,14 @@ export default {
         if (req.method !== 'GET' && req.method !== 'HEAD') return json({ error: 'read-only' }, 405);
 
         if (url.pathname === '/health') {
-            const r = await env.HISTORY.prepare("SELECT max(period) AS last, max(computed_at) AS computed FROM agg_period WHERE grain = 'month'").first();
-            return json({ service: 'market-insights', status: 'ok', lastMonth: r?.last || null, computedAt: r?.computed || null });
+            try {
+                // One segment only, so the (grain, seg, period) index answers it.
+                const r = await env.HISTORY.prepare("SELECT period AS last, computed_at AS computed FROM agg_period WHERE grain = 'month' AND seg = 'all|all|all' ORDER BY period DESC LIMIT 1").first();
+                return json({ service: 'market-insights', status: 'ok', lastMonth: r?.last || null, computedAt: r?.computed || null });
+            } catch (err) {
+                console.error(JSON.stringify({ path: '/health', error: err.message }));
+                return json({ service: 'market-insights', status: 'degraded', error: 'market data unavailable' }, 503);
+            }
         }
 
         if (url.pathname.startsWith('/api/market/')) {
