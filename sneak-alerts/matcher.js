@@ -150,9 +150,8 @@ export async function matchNewListingsForAlert(db, alertRecord) {
     whereClauses.push(`(
         ListingContractDate >= ? 
         OR (ListingContractDate IS NULL AND ModificationTimestamp >= ?) 
-        OR (ListingContractDate IS NULL AND ModificationTimestamp IS NULL AND created_at >= ?)
     )`);
-    bindValues.push(baselineDate, baselineTimestamp, baselineTimestamp);
+    bindValues.push(baselineDate, baselineTimestamp);
 
     // Anti-replay: exclude listings already notified, delivered, or actively claimed by an ongoing unexpired run
     whereClauses.push(`ListingKey NOT IN (

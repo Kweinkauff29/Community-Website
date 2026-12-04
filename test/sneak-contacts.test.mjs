@@ -5,6 +5,7 @@ import {readFileSync,readdirSync} from 'node:fs';
 import {contactsApi,weeklyWindow,processOwnerNotifications,renderOwnerNotification} from '../sneak-shared/contacts.js';
 import {handleInternalMail} from '../sneak-member/mailer.js';
 import {contactsDashboardScript} from '../sneak-shared/contacts-ui.js';
+import {matchNewListingsForAlert} from '../sneak-alerts/matcher.js';
 import servingWorker, {handleHostedPortal} from '../SneakIDXWorker.js';
 function fixture(){
  const sql=new DatabaseSync(':memory:');sql.exec('PRAGMA foreign_keys=ON');
@@ -292,4 +293,23 @@ test('notification dispatch survives response completion and leaves failures for
  const logs=[];t.mock.method(console,'error',x=>logs.push(x));
  await notifyOwner({OWNER_NOTIFIER:{dispatch:async()=>{throw Error('Provider unavailable');}}},null,'signup_abc');
  assert.equal(logs.length,1);assert.match(logs[0],/owner_notification_deferred/);
+});
+
+test('alert matching runs against the real MLS schema and restores the saved criteria', async () => {
+ const {sql,db}=fixture();
+ try {
+  const insert=sql.prepare(`INSERT INTO sneak_listings
+   (ListingKey, ListingId, City, StandardStatus, PropertyType, ListingContractDate, ModificationTimestamp, InternetEntireListingDisplayYN)
+   VALUES (?, ?, 'BONITA SPRINGS', 'Active', 'Residential', ?, ?, 1)`);
+  insert.run('match', '123456', '2026-12-04', '2026-12-04T13:00:00Z');
+  insert.run('other', '654321', '2026-12-04', '2026-12-04T13:00:00Z');
+  insert.run('unknown-date', '123456', null, null);
+  const result=await matchNewListingsForAlert(db,{
+   alert_id:'qa',site_id:'a',site_key:'a',scope_type:'market',
+   enabled_at:'2026-12-04T12:00:00Z',
+   state_json:JSON.stringify({version:1,search:{propertyType:'sale',q:'123456'}})
+  });
+  assert.equal(result.valid,true,result.error);
+  assert.deepEqual(result.listings.map(row=>row.ListingKey),['match']);
+ } finally {sql.close();}
 });
