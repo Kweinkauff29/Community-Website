@@ -313,8 +313,9 @@ export const QUERY_METRICS = {
     unsold: { family: 'unsold', agg: 'COUNT(*)' },
     active_inventory: { family: 'inventory' },
     pending_inventory: { family: 'inventory' },
-    months_supply: { needs: ['active_inventory', 'units_sold'], derive: m => m.units_sold ? m.active_inventory / m.units_sold : null },
-    absorption_rate: { needs: ['active_inventory', 'units_sold'], derive: m => m.active_inventory ? m.units_sold / m.active_inventory : null },
+    // Sales are taken per month (a week, quarter or year is scaled to its monthly average), as Domus does.
+    months_supply: { needs: ['active_inventory', 'units_sold'], derive: (m, r, i, mo) => m.units_sold ? m.active_inventory / (m.units_sold / mo) : null },
+    absorption_rate: { needs: ['active_inventory', 'units_sold'], derive: (m, r, i, mo) => m.active_inventory ? (m.units_sold / mo) / m.active_inventory : null },
     replenishment_rate: { needs: ['new_listings', 'new_contracts', 'unsold'],
         derive: m => (m.new_contracts || 0) + (m.unsold || 0) ? m.new_listings / ((m.new_contracts || 0) + (m.unsold || 0)) : null },
     mortgage_rate: { rate: true, derive: (m, rate) => rate },
@@ -446,6 +447,12 @@ async function runRates(db, ctx) {
  * Runs a query. q = { grain, periods, filters, breakout, metrics, latest, incomes }.
  * Returns { periods, groups: [{ key, label }], values: { groupKey: { metric: [per period] } } }.
  */
+/** Months in a period, for monthly rates. A calendar month counts as exactly 1. */
+export function monthsIn(grain, p) {
+    if (grain === 'month') return 1;
+    return ((Date.parse(p.b) - Date.parse(p.a)) / 864e5 + 1) / 30.4375;
+}
+
 export async function runQuery(db, q) {
     const breakout = BREAKOUTS[q.breakout || 'none'];
     if (!breakout) throw new BadRequest('unknown breakout');
@@ -515,7 +522,7 @@ export async function runQuery(db, q) {
             out[k] = periods.map((p, i) => {
                 const row = {};
                 for (const n of m.needs || []) row[n] = s[n] ? s[n][i] : null;
-                return m.derive(row, rates ? rates.get(p.id) ?? null : null, incomeFor(q.incomes || HUD_MFI, q.filters, p, q.breakout === 'county' ? g : null));
+                return m.derive(row, rates ? rates.get(p.id) ?? null : null, incomeFor(q.incomes || HUD_MFI, q.filters, p, q.breakout === 'county' ? g : null), monthsIn(q.grain, p));
             });
         }
         values[g] = out;
@@ -716,6 +723,64 @@ export async function searchSubdivisions(db, text) {
 }
 
 /** Routes /api/market/query, /lists, /subdivisions and /listings. Returns null for other paths. */
+/* ---------------- one-page report (Market Review, Infographic) ---------------- */
+
+export const REPORT_METRICS = ['median_sold_price', 'units_sold', 'median_days_to_contract', 'avg_sale_to_list',
+    'median_sold_ppsf', 'new_listings', 'active_inventory', 'months_supply'];
+const PER_YEAR = { month: 12, quarter: 4, week: 52, ytd: 1, year: 1 };
+const SPARK = 13;
+
+/** The report period (latest complete one by default) and the range to fetch for its sparkline and last-year value. */
+export function reportRange(grain, period, latest) {
+    const shift = (m, n) => { const [y, mm] = m.split('-').map(Number); const d = new Date(Date.UTC(y, mm - 1 + n, 1)); return d.toISOString().slice(0, 7); };
+    const monthEnd = `${latest}-${pad(lastDay(...latest.split('-').map(Number)))}`;
+    if (grain === 'month') {
+        const to = MONTH_RE.test(period || '') && period <= latest ? period : latest;
+        return { from: shift(to, -(SPARK - 1)), to };
+    }
+    if (grain === 'quarter') {
+        let to = MONTH_RE.test(period || '') && period <= latest ? period : latest;
+        const [y, m] = to.split('-').map(Number);
+        to = `${y}-${pad(Math.floor((m - 1) / 3) * 3 + 1)}`;
+        if (shift(to, 2) > latest) to = shift(to, -3);  // whole quarters only
+        return { from: shift(to, -3 * (SPARK - 1)), to };
+    }
+    if (grain === 'week') {
+        // weeks run Monday to Sunday; the latest is the last one that ends by the end of the latest month
+        let to = DAY_RE.test(period || '') && period <= monthEnd ? period : monthEnd;
+        const d = new Date(`${to}T00:00:00Z`);
+        to = addDays(to, -((d.getUTCDay() + 6) % 7));
+        if (addDays(to, 6) > monthEnd) to = addDays(to, -7);
+        return { from: addDays(to, -7 * PER_YEAR.week), to };
+    }
+    const ly = +latest.slice(0, 4), lastYear = grain === 'year' && !latest.endsWith('-12') ? ly - 1 : ly;
+    const y = /^\d{4}$/.test(period || '') && +period <= lastYear && +period >= 2019 ? +period : lastYear;
+    return { from: String(Math.max(2018, y - (SPARK - 1))), to: String(y) };
+}
+
+export async function getReport(db, params, latest) {
+    const grain = params.get('grain') || 'month';
+    if (!PER_YEAR[grain]) throw new BadRequest('unknown period type');
+    const { from, to } = reportRange(grain, params.get('period'), latest);
+    const periods = buildPeriods(grain, from, to, latest);
+    const filters = parseFilters(params);
+    const r = await runQuery(db, { grain, periods, filters, breakout: 'none', metrics: REPORT_METRICS, groups: [] });
+    const vals = r.values[r.groups[0].key];
+    const n = periods.length, i = n - 1, step = PER_YEAR[grain];
+    const at = j => j >= 0 && j < n ? periods[j] : null;
+    const metrics = {};
+    for (const k of REPORT_METRICS) {
+        const v = vals[k];
+        metrics[k] = { cur: v[i], prev: i >= 1 ? v[i - 1] : null, ly: i >= step ? v[i - step] : null, spark: v.slice(-SPARK) };
+    }
+    const strip = p => p && { id: p.id, label: p.label, a: p.a, b: p.b };
+    return {
+        grain, summary: describeFilters(filters), metrics,
+        period: strip(at(i)), prev: grain === 'ytd' || grain === 'year' ? null : strip(at(i - 1)), ly: strip(at(i - step)),
+        spark: periods.slice(-SPARK).map(strip),
+    };
+}
+
 export async function handleExplore(db, url, latest) {
     const path = url.pathname.replace(/^\/api\/market\/?/, '');
     if (path === 'query') {
@@ -728,5 +793,6 @@ export async function handleExplore(db, url, latest) {
     if (path === 'subdivisions') return searchSubdivisions(db, url.searchParams.get('q'));
     if (path === 'listings') return getPointListings(db, url.searchParams);
     if (path === 'yoy') return getYoy(db, url.searchParams, latest);
+    if (path === 'report') return getReport(db, url.searchParams, latest);
     return null;
 }

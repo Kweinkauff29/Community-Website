@@ -14,8 +14,9 @@
  * Vars/secrets: HUB_URL, HUB_LAUNCH_SECRET (shared with the Member Hub), DEV_LOGIN (local only).
  */
 
-import { handleApi, getEmbedData, BadRequest, latestCompleteMonth } from './api.js';
-import { handleExplore } from './query.js';
+import { handleApi, getEmbedData, BadRequest, latestCompleteMonth, areaLabel } from './api.js';
+import { handleExplore, getReport } from './query.js';
+import { renderReview, renderReviewShare, renderInfographic } from './review.js';
 import { renderPage } from './ui.js';
 import { renderEmbed } from './embed.js';
 import { renderSignin } from './shell.js';
@@ -124,7 +125,7 @@ function hubLaunchUrl(env, next) {
     return hub ? `${hub}/api/tools/market-insights/launch?next=${encodeURIComponent(safeNext(next))}` : '/signin';
 }
 
-const MEMBER_PAGES = { '/': renderPage, '/explore': renderExplore, '/flyers': renderFlyers, '/branding': renderBranding };
+const MEMBER_PAGES = { '/': renderPage, '/explore': renderExplore, '/review': renderReview, '/infographic': renderInfographic, '/flyers': renderFlyers, '/branding': renderBranding };
 const WRITE_ROUTES = /^\/(auth\/logout|api\/me(\/asset(\/(photo|logo|hub-photo))?)?)$/;
 
 export default {
@@ -160,6 +161,26 @@ export default {
             try { data = await getEmbedData(env.HISTORY, url.searchParams); } catch (err) { console.error(JSON.stringify({ path, error: err.message })); }
             const brand = await loadAgentBrand(env.APP, url.searchParams.get('agent')) || await loadBranding(env, url.searchParams.get('site'));
             const res = html(renderEmbed({ brand, data, theme: url.searchParams.get('theme') }), { frameAncestors: '*', cache: data ? `public, max-age=300, s-maxage=${EMBED_TTL}` : 'no-store' });
+            if (cache && data && ctx?.waitUntil) ctx.waitUntil(cache.put(key, res.clone()));
+            return res;
+        }
+        if (path === '/share/review') {
+            // Public Market Review a member sends to clients. Numbers come from the server, cached at the edge.
+            const cache = typeof caches !== 'undefined' ? caches.default : null;
+            const key = new Request(url.toString(), { method: 'GET' });
+            const hit = cache && await cache.match(key);
+            if (hit) return hit;
+            const area = url.searchParams.get('area') || 'all';
+            const q = new URLSearchParams(url.searchParams);
+            ['area', 'agent', 'theme', 'site'].forEach(k => q.delete(k));
+            const m = /^(county|city|zip):(.{1,40})$/.exec(area);
+            if (m) q.set(m[1], m[2]);
+            let data = null;
+            try { data = await getReport(env.HISTORY, q, latestCompleteMonth()); }
+            catch (err) { if (!(err instanceof BadRequest)) console.error(JSON.stringify({ path, error: err.message })); }
+            const brand = await loadAgentBrand(env.APP, url.searchParams.get('agent'));
+            const res = html(renderReviewShare({ data, areaLabel: m ? areaLabel(area) : 'Lee, Collier & Hendry', brand, theme: url.searchParams.get('theme') }),
+                { frameAncestors: '*', cache: data ? `public, max-age=300, s-maxage=${EMBED_TTL}` : 'no-store' });
             if (cache && data && ctx?.waitUntil) ctx.waitUntil(cache.put(key, res.clone()));
             return res;
         }
@@ -226,6 +247,6 @@ export default {
         if (isApi) return json({ error: 'not found' }, 404);
 
         const page = MEMBER_PAGES[path]({ member, me: profileView(member), hubUrl: hubUrl(env) });
-        return html(page, { frameAncestors: "'self'", connect: path === '/flyers' ? ' https://fonts.googleapis.com https://fonts.gstatic.com' : '' });
+        return html(page, { frameAncestors: "'self'", connect: path === '/flyers' || path === '/infographic' ? ' https://fonts.googleapis.com https://fonts.gstatic.com' : '' });
     },
 };

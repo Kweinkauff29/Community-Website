@@ -12,7 +12,7 @@ import { readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { hasSqlite, freshDb } from './helpers/d1-sqlite.mjs';
 import { computePeriod, priceBand } from '../market-history/metrics.js';
-import { runQuery, buildPeriods, parseFilters, parseQuery, describeFilters, monthlyPI, piti, hai, handleExplore, getPointListings, getYoy, yoyWindows, HUD_MFI, QUERY_METRICS } from '../market-insights/query.js';
+import { runQuery, buildPeriods, parseFilters, parseQuery, describeFilters, monthlyPI, piti, hai, handleExplore, getPointListings, getYoy, yoyWindows, getReport, reportRange, monthsIn, REPORT_METRICS, HUD_MFI, QUERY_METRICS } from '../market-insights/query.js';
 import { BadRequest } from '../market-insights/api.js';
 import { ALL_METRICS } from '../market-insights/metrics-meta.js';
 import { renderExplore } from '../market-insights/explore.js';
@@ -96,7 +96,10 @@ async function compare(db, rows, grain, from, to, qs, seg, breakout = 'none', gr
         const ref = computePeriod(rows, p.a, p.b).get(seg) || {};
         for (const k of metrics) {
             n++;
-            const want = ref[k] ?? (['units_sold', 'new_listings', 'new_contracts', 'unsold', 'active_inventory', 'pending_inventory', 'sold_volume'].includes(k) ? 0 : null);
+            let want = ref[k] ?? (['units_sold', 'new_listings', 'new_contracts', 'unsold', 'active_inventory', 'pending_inventory', 'sold_volume'].includes(k) ? 0 : null);
+            // computePeriod divides by the period's sales; the engine uses the monthly average for longer periods
+            if (want != null && k === 'months_supply') want *= monthsIn(grain, p);
+            if (want != null && k === 'absorption_rate') want /= monthsIn(grain, p);
             assert.ok(close(out[k]?.[i] ?? null, want), `${grain} ${p.id} ${seg} ${k}: engine ${out[k]?.[i]} vs reference ${want}`);
         }
     });
@@ -274,5 +277,40 @@ describe('year vs year', { skip: !hasSqlite() && 'sqlite3 not installed' }, () =
                 }
             }
         }
+    });
+});
+
+describe('one-page report', { skip: !hasSqlite() && 'sqlite3 not installed' }, () => {
+    const rows = makeRows();
+    const db = freshDb(...MIGS);
+    load(db, rows);
+    test('report periods', () => {
+        assert.deepEqual(reportRange('month', null, '2026-11'), { from: '2025-11', to: '2026-11' });
+        assert.deepEqual(reportRange('month', '2027-01', '2026-11'), { from: '2025-11', to: '2026-11' });
+        assert.deepEqual(reportRange('quarter', null, '2026-11'), { from: '2023-07', to: '2026-07' });
+        assert.deepEqual(reportRange('quarter', null, '2026-12'), { from: '2023-10', to: '2026-10' });
+        assert.deepEqual(reportRange('week', null, '2026-11'), { from: '2025-11-24', to: '2026-11-23' });
+        assert.deepEqual(reportRange('year', null, '2026-11'), { from: '2018', to: '2025' });
+        assert.deepEqual(reportRange('ytd', '2024', '2026-11'), { from: '2018', to: '2024' });
+    });
+    test('values match computePeriod for the period, the one before and last year', async () => {
+        const d = await getReport(db, new URLSearchParams('grain=month&period=2025-10&county=Collier&type=condo'), '2025-11');
+        assert.equal(d.period.id, '2025-10'); assert.equal(d.prev.id, '2025-09'); assert.equal(d.ly.id, '2024-10');
+        assert.equal(d.spark.length, 13);
+        for (const [k, w] of [['cur', d.period], ['prev', d.prev], ['ly', d.ly]]) {
+            const ref = computePeriod(rows, w.a, w.b).get('county:Collier|condo|all') || {};
+            for (const m of REPORT_METRICS) {
+                const want = ref[m] ?? (['units_sold', 'new_listings', 'active_inventory'].includes(m) ? 0 : null);
+                assert.ok(close(d.metrics[m][k], want), `${k} ${m}: ${d.metrics[m][k]} vs ${want}`);
+            }
+        }
+        assert.equal(d.metrics.units_sold.spark[12], d.metrics.units_sold.cur);
+        const q = await getReport(db, new URLSearchParams('grain=quarter'), '2025-11');
+        const ref = computePeriod(rows, q.period.a, q.period.b).get('all|all|all');
+        assert.ok(close(q.metrics.months_supply.cur, ref.units_sold ? ref.active_inventory / (ref.units_sold / monthsIn('quarter', q.period)) : null));
+        assert.equal(q.ly.id, q.spark[8].id);
+        const y = await getReport(db, new URLSearchParams('grain=ytd'), '2025-11');
+        assert.equal(y.prev, null); assert.equal(y.period.label, '2025 YTD');
+        await assert.rejects(getReport(db, new URLSearchParams('grain=decade'), '2025-11'), BadRequest);
     });
 });
