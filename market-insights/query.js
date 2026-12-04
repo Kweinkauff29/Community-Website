@@ -190,6 +190,7 @@ function filterSql(f, price) {
         if (min != null) { w.push(`${col} >= ?`); b.push(min); }
         if (max != null) { w.push(`${col} <= ?`); b.push(max); }
     }
+    if (b.length > 45) throw new BadRequest('too many filter values at once');  // D1 binds at most 100 per query
     return { sql: w.map(x => ` AND ${x}`).join(''), binds: b };
 }
 
@@ -331,7 +332,8 @@ export function hai(price, rate, income) {
 }
 
 const FAMILY = {
-    closed: { date: 'CloseDate', price: 'ClosePrice', where: "StandardStatus = 'Closed' AND ClosePrice IS NOT NULL",
+    // "+StandardStatus" keeps SQLite on the close-date index instead of scanning every closed sale by status
+    closed: { date: 'CloseDate', price: 'ClosePrice', where: "+StandardStatus = 'Closed' AND ClosePrice IS NOT NULL",
         cols: 'ClosePrice AS cp, ListPrice AS lp, OriginalListPrice AS op, LivingArea AS la, LotSizeAcres AS ac, ListingContractDate AS ld, ContractDate AS cd, CloseDate AS dd, SoldFinancingType AS ft' },
     listed: { date: 'ListingContractDate', price: 'coalesce(OriginalListPrice, ListPrice)', where: '1 = 1',
         cols: 'OriginalListPrice AS op, Distressed AS ds' },
@@ -400,13 +402,16 @@ async function runInventory(db, ctx) {
     const pend = `max(ListingContractDate, ContractDate)`;
     // dates before the first period end count from period 0; after the last end, never: clamp both
     const b = e => `CASE WHEN ${e} <= '${ctx.firstEnd}' THEN '0000' WHEN ${e} > '${ctx.b}' THEN '9999' ELSE ${bucketSql(ctx.grain, e, ctx.cutoff)} END`;
+    // Two index-friendly halves instead of one OR (which scans every listing): still live, or off the market after period 1
+    const cols = `${b('ListingContractDate')} AS kl, CASE WHEN ContractDate IS NULL THEN '9999' ELSE ${b(pend)} END AS kp, ${g} AS g`;
     const sql = `SELECT kl, ke, kp, g, COUNT(*) AS n FROM (
-        SELECT ${b('ListingContractDate')} AS kl, CASE WHEN StandardStatus IN ${LIVE} THEN '9999' ELSE ${b(exit)} END AS ke,
-               CASE WHEN ContractDate IS NULL THEN '9999' ELSE ${b(pend)} END AS kp, ${g} AS g
-        FROM listing WHERE Removed = 0 AND ListingContractDate <= '${ctx.b}'
-          AND (StandardStatus IN ${LIVE} OR OffMarketDate > '${ctx.firstEnd}')${f.sql}
+        SELECT ${cols}, '9999' AS ke FROM listing
+        WHERE StandardStatus IN ${LIVE} AND Removed = 0 AND +ListingContractDate <= '${ctx.b}'${f.sql}
+        UNION ALL
+        SELECT ${cols}, ${b(exit)} AS ke FROM listing
+        WHERE OffMarketDate > '${ctx.firstEnd}' AND coalesce(+StandardStatus, '') NOT IN ${LIVE} AND Removed = 0 AND +ListingContractDate <= '${ctx.b}'${f.sql}
     ) GROUP BY kl, ke, kp, g`;
-    const { results } = await db.prepare(sql).bind(...f.binds).all();
+    const { results } = await db.prepare(sql).bind(...f.binds, ...f.binds).all();
     const ids = ctx.periods.map(p => p.id), N = ids.length;
     const idx = k => {
         if (k === '0000') return 0; let lo = 0, hi = N; while (lo < hi) { const m = (lo + hi) >> 1; if (ids[m] < k) lo = m + 1; else hi = m; } return lo; };
