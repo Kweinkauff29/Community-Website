@@ -77,16 +77,21 @@ export async function findDueAlerts(db, { limit = BATCH_ALERT_LIMIT, now = new D
             acc.account_name,
             acc.status AS account_status
         FROM sneak_consumer_search_alerts a
-        JOIN sneak_consumer_saved_searches s ON a.saved_search_id = s.id
-        JOIN sneak_consumer_users u ON a.user_id = u.id
+        JOIN sneak_consumer_saved_searches s ON a.saved_search_id = s.id AND s.site_id = a.site_id AND s.user_id = a.user_id
+        JOIN sneak_consumer_users u ON a.user_id = u.id AND a.site_id = u.site_id
         JOIN sneak_sites si ON a.site_id = si.id
         JOIN sneak_accounts acc ON si.account_id = acc.id
+        JOIN sneak_account_entitlements ent ON ent.account_id = acc.id
         LEFT JOIN sneak_branding b ON si.id = b.site_id
         WHERE a.enabled = 1
           AND a.frequency IN ('asap', 'daily')
           AND u.status = 'active'
           AND si.status = 'active'
           AND acc.status = 'active'
+          AND (ent.expires_at IS NULL OR julianday(ent.expires_at) >= julianday('now'))
+          AND (ent.status = 'active' OR (
+            ent.status IN ('grace', 'delinquent') AND julianday(ent.grace_until) >= julianday('now')
+          ))
         ORDER BY a.last_checked_at ASC NULLS FIRST, a.created_at ASC
         LIMIT ?
     `).bind(limit).all();
@@ -156,7 +161,7 @@ export async function matchNewListingsForAlert(db, alertRecord) {
           AND (
               notified_at IS NOT NULL 
               OR delivery_status = 'sent'
-              OR (delivery_status = 'claimed' AND claim_expires_at > datetime('now'))
+              OR (delivery_status = 'claimed' AND julianday(claim_expires_at) > julianday('now'))
           )
     )`);
     bindValues.push(alertRecord.alert_id);

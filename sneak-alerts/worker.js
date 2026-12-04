@@ -14,11 +14,20 @@
  * - Strict zero-Bridge token, zero-GrowthZone, zero-Stripe security boundary.
  */
 
+import { buyerPortalPath } from '../sneak-shared/buyer-routes.js';
 import { findDueAlerts, matchNewListingsForAlert } from './matcher.js';
 import { renderSavedSearchAlertEmail, escapeHtml } from './email.js';
 import { sendTransactionalEmail, createUnsubscribeToken, verifyUnsubscribeToken } from '../sneak-shared/email-provider.js';
 
 export const ALERT_BUILD = '2026.09.01.7.4b2';
+
+function isProduction(env) {
+    return (env?.SNEAK_ENV || '').toLowerCase() === 'production';
+}
+
+function providerConfigured(env) {
+    return Boolean(env?.ALERT_MAILER || (env?.MAILJET_API_KEY && env?.MAILJET_SECRET_KEY));
+}
 
 function alertDeliveryEnabled(env) {
     const value = env?.EMAIL_ALERTS_ENABLED;
@@ -47,7 +56,7 @@ export async function processAlerts({ db, env, dryRun = false, now = new Date() 
         return { skipped: true, reason: 'CapabilityDisabled', deliveryReady: false };
     }
     const signingSecret = env?.SNEAK_ALERT_UNSUBSCRIBE_SECRET || env?.SNEAK_SIGNING_SECRET;
-    const providerReady = Boolean(env?.MAILJET_API_KEY && env?.MAILJET_SECRET_KEY);
+    const providerReady = providerConfigured(env);
     const signingReady = Boolean(signingSecret && typeof signingSecret === 'string' && signingSecret.length >= 16);
     const deliveryReady = providerReady && signingReady;
 
@@ -88,7 +97,7 @@ export async function processAlerts({ db, env, dryRun = false, now = new Date() 
                 SELECT ?, ?, 'running'
                 WHERE NOT EXISTS (
                     SELECT 1 FROM sneak_alert_runs
-                    WHERE status = 'running' AND started_at > datetime('now', '-5 minutes')
+                    WHERE status = 'running' AND julianday(started_at) > julianday('now', '-5 minutes')
                 )
             `).bind(runId, nowIso).run();
 
@@ -99,14 +108,15 @@ export async function processAlerts({ db, env, dryRun = false, now = new Date() 
         }
     } catch (err) {
         console.error('[ALERT WORKER RUN LOCK ERROR]', err.message);
+        return { skipped: true, reason: 'RunLockUnavailable', deliveryReady };
     }
 
     try {
         // 2. Discover Due Alerts
-        const dueAlerts = await findDueAlerts(db, { limit: 150, now });
+        const dueAlerts = await findDueAlerts(db, { limit: isProduction(env) ? 25 : 150, now });
         stats.searchesEvaluated = dueAlerts.length;
 
-        const isProd = (env?.SNEAK_ENV || '').toLowerCase() === 'production';
+        const isProd = isProduction(env);
         const defaultAlertsUrl = isProd
             ? 'https://sneak-idx-alerts.bonitaspringsrealtors.workers.dev'
             : 'https://sneak-idx-alerts-staging.bonitaspringsrealtors.workers.dev';
@@ -115,7 +125,11 @@ export async function processAlerts({ db, env, dryRun = false, now = new Date() 
         for (const alert of dueAlerts) {
             // 3. Match candidate listings
             const matchResult = await matchNewListingsForAlert(db, alert);
-            if (!matchResult.valid || !matchResult.listings || matchResult.listings.length === 0) {
+            if (!matchResult.valid) {
+                console.warn('[ALERT MATCH FAILED]', matchResult.error);
+                continue;
+            }
+            if (!matchResult.listings.length) {
                 // No new matches -> update last_checked_at and localDate for daily
                 if (!dryRun) {
                     await db.prepare(`
@@ -149,27 +163,27 @@ export async function processAlerts({ db, env, dryRun = false, now = new Date() 
                     VALUES (?, ?, ?, ?, ?, ?, 'new_listing', ?, ?, ?, 'claimed', 1, ?, ?)
                     ON CONFLICT(alert_id, listing_key, event_type) DO UPDATE SET
                         claim_id = CASE
-                            WHEN notified_at IS NULL AND (claim_expires_at IS NULL OR claim_expires_at < datetime('now') OR delivery_status IN ('failed', 'provider_unconfigured', 'secret_unconfigured', 'pending') OR claim_id = excluded.claim_id)
+                            WHEN notified_at IS NULL AND (claim_expires_at IS NULL OR julianday(claim_expires_at) <= julianday('now') OR delivery_status IN ('failed', 'provider_unconfigured', 'secret_unconfigured', 'pending') OR claim_id = excluded.claim_id)
                             THEN excluded.claim_id
                             ELSE claim_id
                         END,
                         claimed_at = CASE
-                            WHEN notified_at IS NULL AND (claim_expires_at IS NULL OR claim_expires_at < datetime('now') OR delivery_status IN ('failed', 'provider_unconfigured', 'secret_unconfigured', 'pending') OR claim_id = excluded.claim_id)
+                            WHEN notified_at IS NULL AND (claim_expires_at IS NULL OR julianday(claim_expires_at) <= julianday('now') OR delivery_status IN ('failed', 'provider_unconfigured', 'secret_unconfigured', 'pending') OR claim_id = excluded.claim_id)
                             THEN excluded.claimed_at
                             ELSE claimed_at
                         END,
                         claim_expires_at = CASE
-                            WHEN notified_at IS NULL AND (claim_expires_at IS NULL OR claim_expires_at < datetime('now') OR delivery_status IN ('failed', 'provider_unconfigured', 'secret_unconfigured', 'pending') OR claim_id = excluded.claim_id)
+                            WHEN notified_at IS NULL AND (claim_expires_at IS NULL OR julianday(claim_expires_at) <= julianday('now') OR delivery_status IN ('failed', 'provider_unconfigured', 'secret_unconfigured', 'pending') OR claim_id = excluded.claim_id)
                             THEN excluded.claim_expires_at
                             ELSE claim_expires_at
                         END,
                         delivery_status = CASE
-                            WHEN notified_at IS NULL AND (claim_expires_at IS NULL OR claim_expires_at < datetime('now') OR delivery_status IN ('failed', 'provider_unconfigured', 'secret_unconfigured', 'pending') OR claim_id = excluded.claim_id)
+                            WHEN notified_at IS NULL AND (claim_expires_at IS NULL OR julianday(claim_expires_at) <= julianday('now') OR delivery_status IN ('failed', 'provider_unconfigured', 'secret_unconfigured', 'pending') OR claim_id = excluded.claim_id)
                             THEN 'claimed'
                             ELSE delivery_status
                         END,
                         attempt_count = CASE
-                            WHEN notified_at IS NULL AND (claim_expires_at IS NULL OR claim_expires_at < datetime('now') OR delivery_status IN ('failed', 'provider_unconfigured', 'secret_unconfigured', 'pending') OR claim_id = excluded.claim_id)
+                            WHEN notified_at IS NULL AND (claim_expires_at IS NULL OR julianday(claim_expires_at) <= julianday('now') OR delivery_status IN ('failed', 'provider_unconfigured', 'secret_unconfigured', 'pending') OR claim_id = excluded.claim_id)
                             THEN attempt_count + 1
                             ELSE attempt_count
                         END
@@ -221,7 +235,9 @@ export async function processAlerts({ db, env, dryRun = false, now = new Date() 
 
             const unsubToken = await createUnsubscribeToken(alert.alert_id, alert.user_id, alert.site_id, signingSecret);
             const unsubscribeUrl = `${alertsWorkerUrl}/api/alerts/unsubscribe?token=${encodeURIComponent(unsubToken)}`;
-            const returnUrl = alert.return_url || 'https://coconutcoastrealtors.org/idx-test/';
+            const portal = env.SNEAK_SERVING_URL ? new URL(buyerPortalPath(alert.site_key), env.SNEAK_SERVING_URL) : null;
+            if (portal) portal.searchParams.set('saved_search', alert.saved_search_id);
+            const returnUrl = portal?.href || alert.return_url || 'https://coconutcoastrealtors.org/idx-test/';
 
             const html = renderSavedSearchAlertEmail({
                 alert,
@@ -240,12 +256,18 @@ export async function processAlerts({ db, env, dryRun = false, now = new Date() 
                 ? `${claimedListings.length} new match${claimedListings.length === 1 ? '' : 'es'} for "${alert.search_name || 'Saved Search'}"`
                 : `${claimedListings.length} new home${claimedListings.length === 1 ? '' : 's'} match your search: "${alert.search_name || 'Saved Search'}"`;
 
-            const deliveryRes = await sendTransactionalEmail(env, {
+            const message = {
                 to: alert.consumer_email,
                 subject,
                 html,
-                text: `${claimedListings.length} new matching properties for your saved search "${alert.search_name}". View them at: ${returnUrl}`
-            });
+                text: `${claimedListings.length} new matching properties for your saved search "${alert.search_name}". View them at: ${returnUrl}\n\nStop these alerts: ${unsubscribeUrl}`
+            };
+            let deliveryRes;
+            try {
+                deliveryRes = env.ALERT_MAILER ? await env.ALERT_MAILER.send(message) : await sendTransactionalEmail(env, message);
+            } catch {
+                deliveryRes = { status: 'failed', provider: 'mailjet', errorCode: 'MailerUnavailable' };
+            }
 
             const deliveryId = `cdel_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
             const listingKeysJson = JSON.stringify(claimedListings.map(l => l.ListingKey));
@@ -380,7 +402,7 @@ export async function processAlerts({ db, env, dryRun = false, now = new Date() 
 /**
  * HTML Response helper for Unsubscribe Page
  */
-function renderUnsubscribePage({ success, status = 200, title = 'Email Alerts', message }) {
+function renderUnsubscribePage({ success, status = 200, title = 'Email Alerts', message, token = '' }) {
     const icon = success ? '🔕' : (status >= 500 ? '🔧' : '⚠️');
     const headerTitle = title || (success ? 'Alerts Turned Off' : 'Invalid Link');
 
@@ -407,7 +429,13 @@ function renderUnsubscribePage({ success, status = 200, title = 'Email Alerts', 
 </html>
     `.trim(), {
         status,
-        headers: { 'Content-Type': 'text/html; charset=utf-8' }
+        headers: {
+            'Content-Type': 'text/html; charset=utf-8',
+            'Cache-Control': 'no-store',
+            'Referrer-Policy': 'origin',
+            'X-Robots-Tag': 'noindex',
+            'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'"
+        }
     });
 }
 
@@ -417,7 +445,7 @@ export default {
         const method = req.method.toUpperCase();
 
         const signingSecret = env?.SNEAK_ALERT_UNSUBSCRIBE_SECRET || env?.SNEAK_SIGNING_SECRET;
-        const emailConfigured = Boolean(env?.MAILJET_API_KEY && env?.MAILJET_SECRET_KEY);
+        const emailConfigured = providerConfigured(env);
         const secretConfigured = Boolean(signingSecret && typeof signingSecret === 'string' && signingSecret.length >= 16);
         const deliveryEnabled = alertDeliveryEnabled(env);
 
@@ -435,16 +463,14 @@ export default {
             }, 200, '*');
         }
 
-        if (!deliveryEnabled) {
-            return jsonResponse({
-                error: 'CapabilityDisabled',
-                message: 'Saved-search email alerts are disabled for this launch profile.'
-            }, 503, '*');
-        }
-
-        // 2. Unsubscribe Route (Public GET with signed token)
-        if ((url.pathname === '/unsubscribe' || url.pathname === '/api/alerts/unsubscribe') && method === 'GET') {
-            const token = url.searchParams.get('token');
+        // Email previews must not change a buyer's opt-in.
+        if ((url.pathname === '/unsubscribe' || url.pathname === '/api/alerts/unsubscribe') && ['GET', 'POST'].includes(method)) {
+            let token = url.searchParams.get('token');
+            if (method === 'POST') {
+                if (req.headers.get('Origin') !== url.origin) return new Response(null, { status: 403 });
+                try { token = (await req.formData()).get('token'); }
+                catch { token = null; }
+            }
             if (!token) {
                 return renderUnsubscribePage({
                     success: false,
@@ -475,7 +501,12 @@ export default {
                 });
             }
 
-            // Set alert to off
+            if (method === 'GET') return renderUnsubscribePage({
+                title: 'Turn off listing alerts?',
+                message: 'Confirm to stop emails for this saved search.',
+                token
+            });
+
             await env.DB.prepare(`
                 UPDATE sneak_consumer_search_alerts
                 SET enabled = 0,

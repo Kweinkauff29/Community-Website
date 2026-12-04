@@ -88,7 +88,7 @@ describe('Phase 7.4B2 production isolation and cutover safety', () => {
         }
     });
 
-    test('production configs are D1-isolated, secret-free, and keep unverified optional schedules disabled', () => {
+    test('production configs isolate D1 and schedule saved-search alerts', () => {
         for (const file of productionConfigs) {
             const source = fs.readFileSync(path.join(rootDir, file), 'utf8');
             assert.match(source, /database_name\s*=\s*"sneak-idx-production"/);
@@ -100,9 +100,10 @@ describe('Phase 7.4B2 production isolation and cutover safety', () => {
         const alerts = fs.readFileSync(path.join(rootDir, 'wrangler.sneak-alerts.production.toml'), 'utf8');
         const admin = fs.readFileSync(path.join(rootDir, 'wrangler.sneak-admin.production.toml'), 'utf8');
         assert.match(consumer, /CONSUMER_AUTH_ENABLED\s*=\s*"true"/);
-        assert.match(alerts, /EMAIL_ALERTS_ENABLED\s*=\s*"false"/);
+        assert.match(alerts, /EMAIL_ALERTS_ENABLED\s*=\s*"true"/);
+        assert.match(alerts, /\[triggers\][\s\S]*crons\s*=/);
         assert.match(admin, /GROWTHZONE_RECONCILIATION_ENABLED\s*=\s*"false"/);
-        for (const source of [alerts, admin]) {
+        for (const source of [admin]) {
             const active = source.split(/\r?\n/).filter(line => !line.trim().startsWith('#')).join('\n');
             assert.doesNotMatch(active, /\[triggers\]|crons\s*=/);
         }

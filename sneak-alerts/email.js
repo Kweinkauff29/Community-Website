@@ -26,9 +26,10 @@ export function escapeHtml(str) {
 export function sanitizeUrl(url) {
     if (!url || typeof url !== 'string') return '';
     const clean = url.trim();
-    if (clean.startsWith('https://') || clean.startsWith('http://')) {
-        return clean;
-    }
+    try {
+        const parsed = new URL(clean);
+        if (['https:', 'http:'].includes(parsed.protocol) && !parsed.username && !parsed.password) return parsed.href;
+    } catch {}
     return '';
 }
 
@@ -81,7 +82,7 @@ export function renderSavedSearchAlertEmail({
 }) {
     const agentName = branding?.display_name || account?.account_name || 'Your REALTOR®';
     const brokerageName = branding?.brokerage || 'Coconut Coast Organization of REALTORS®';
-    const primaryColor = branding?.primary_color || '#0284c7';
+    const primaryColor = /^#[0-9a-f]{6}$/i.test(branding?.primary_color || '') ? branding.primary_color : '#0284c7';
     const safeSearchName = searchName ? escapeHtml(searchName) : 'Saved Search';
     const safeAgentName = escapeHtml(agentName);
     const safeBrokerageName = escapeHtml(brokerageName);
@@ -104,16 +105,17 @@ export function renderSavedSearchAlertEmail({
         const photoUrl = sanitizeUrl(item.PrimaryPhoto) || 'https://images.unsplash.com/photo-1600585154340-be6161a56a0c?w=600&auto=format&fit=crop&q=80';
 
         // Deep link with ccor_listing param
-        const deepLinkUrl = safeReturnUrl.includes('?')
-            ? `${safeReturnUrl}&ccor_listing=${encodeURIComponent(item.ListingKey)}`
-            : `${safeReturnUrl}?ccor_listing=${encodeURIComponent(item.ListingKey)}`;
+        const deepLink = new URL(safeReturnUrl);
+        deepLink.searchParams.delete('saved_search');
+        deepLink.searchParams.set('ccor_listing', item.ListingKey);
+        const deepLinkUrl = escapeHtml(deepLink.href);
 
         return `
             <table width="100%" border="0" cellspacing="0" cellpadding="0" style="background-color: #111e38; border: 1px solid rgba(255,255,255,0.1); border-radius: 10px; overflow: hidden; margin-bottom: 20px;">
                 <tr>
                     <td style="padding: 0;">
                         <a href="${deepLinkUrl}" target="_blank" style="text-decoration: none; display: block;">
-                            <img src="${photoUrl}" alt="${escapeHtml(addressText)}" width="100%" style="display: block; width: 100%; max-height: 240px; object-fit: cover; border-bottom: 1px solid rgba(255,255,255,0.08);" />
+                            <img src="${escapeHtml(photoUrl)}" alt="${escapeHtml(addressText)}" width="100%" style="display: block; width: 100%; max-height: 240px; object-fit: cover; border-bottom: 1px solid rgba(255,255,255,0.08);" />
                         </a>
                     </td>
                 </tr>
@@ -190,7 +192,7 @@ export function renderSavedSearchAlertEmail({
                                 <div style="font-size: 15px; font-weight: 600; color: #f8fafc; margin-bottom: 8px;">
                                     + ${remainingCount} more new matching propert${remainingCount === 1 ? 'y' : 'ies'}
                                 </div>
-                                <a href="${safeReturnUrl}" target="_blank" style="display: inline-block; background-color: ${primaryColor}; color: #ffffff; text-decoration: none; font-size: 13px; font-weight: 600; padding: 8px 20px; border-radius: 6px;">
+                                <a href="${escapeHtml(safeReturnUrl)}" target="_blank" style="display: inline-block; background-color: ${primaryColor}; color: #ffffff; text-decoration: none; font-size: 13px; font-weight: 600; padding: 8px 20px; border-radius: 6px;">
                                     View All Search Results →
                                 </a>
                             </div>
@@ -202,11 +204,11 @@ export function renderSavedSearchAlertEmail({
                     <tr>
                         <td style="padding-top: 24px; border-top: 1px solid rgba(255,255,255,0.08); text-align: center;">
                             <div style="margin-bottom: 14px;">
-                                <a href="${safeReturnUrl}" target="_blank" style="color: #38bdf8; font-size: 13px; text-decoration: none; font-weight: 600; margin: 0 10px;">
+                                <a href="${escapeHtml(safeReturnUrl)}" target="_blank" style="color: #38bdf8; font-size: 13px; text-decoration: none; font-weight: 600; margin: 0 10px;">
                                     View Property Search
                                 </a>
                                 <span style="color: #475569;">•</span>
-                                <a href="${safeUnsubscribeUrl}" target="_blank" style="color: #94a3b8; font-size: 13px; text-decoration: none; margin: 0 10px;">
+                                <a href="${escapeHtml(safeUnsubscribeUrl)}" target="_blank" style="color: #94a3b8; font-size: 13px; text-decoration: none; margin: 0 10px;">
                                     Stop alerts for this search
                                 </a>
                             </div>

@@ -1021,7 +1021,14 @@ describe('SNEAK IDX Phase 7.3C2A.1 — Alert Delivery Correctness, Concurrency &
 
         // 4. Hit Unsubscribe Endpoint with Valid Token
         const unsubReq = new Request(`https://alerts.staging/api/alerts/unsubscribe?token=${encodeURIComponent(token)}`);
-        const unsubRes = await alertWorker.fetch(unsubReq, env);
+        const preview = await alertWorker.fetch(unsubReq, env);
+        assert.equal(preview.status, 200);
+        assert.match(await preview.text(), /Turn off listing alerts/);
+        assert.equal(db.tables.sneak_consumer_search_alerts.find(a => a.id === 'calert_1').enabled, 1);
+
+        const unsubRes = await alertWorker.fetch(new Request('https://alerts.staging/api/alerts/unsubscribe', {
+            method: 'POST', headers: {Origin: 'https://alerts.staging'}, body: new URLSearchParams({token})
+        }), env);
         assert.equal(unsubRes.status, 200);
         const html = await unsubRes.text();
         assert.ok(html.includes('Alerts Turned Off'));

@@ -3960,6 +3960,7 @@
 
     // Public shared-list deep link and server-validated member host page.
     const initialSharedListSlug = urlParams.get('ccor_list') || '';
+    const initialSavedSearch = urlParams.get('saved_search') || '';
     if (urlParams.has('ccor_list')) urlParams.delete('ccor_list');
     const initialHostPageCandidate = urlParams.get('host_page') || '';
     if (urlParams.has('host_page')) urlParams.delete('host_page');
@@ -4484,10 +4485,12 @@
       await loadTenantConfig();
       updateLandingBanner(urlCustomHeading, drawerState.cities[0], urlMinPrice, urlMaxPrice, currentPropertyType, urlOpenHouses, filterFeatured);
       await initConsumerAuth(initialAuthCode);
-      if (!initialAuthCode && urlParams.get('signin') === '1' && !consumerUser) openConsumerAuthModal();
+      if (!initialAuthCode && (urlParams.get('signin') === '1' || initialSavedSearch) && !consumerUser) openConsumerAuthModal();
       await loadCompareState();
       await loadRecentlyViewed();
-      triggerSearch(false);
+      const requestedSearch = !initialDeepListingKey && savedSearches.find(search => search.id === initialSavedSearch);
+      if (requestedSearch?.state) applySearchState(requestedSearch.state);
+      else triggerSearch(false);
       if (initialSharedListSlug) {
         await openPublicSharedList(initialSharedListSlug);
       }
@@ -7677,6 +7680,7 @@
       if (destination.protocol !== 'https:' || destination.origin === new URL(API_BASE).origin) {
         const portal = new URL('/portal/' + encodeURIComponent(SITE_KEY), API_BASE);
         if (currentDetail?.ListingKey) portal.searchParams.set('ccor_listing', currentDetail.ListingKey);
+        if (initialSavedSearch) portal.searchParams.set('saved_search', initialSavedSearch);
         const snapshots = readGuestFavorites().filter(item => /^[a-zA-Z0-9_-]{1,50}$/.test(item.key))
           .slice(0, 40).map(item => item.key + '.' + (Number.isSafeInteger(item.savedAt) ? item.savedAt : 0));
         if (snapshots.length) portal.hash = new URLSearchParams({ saved: snapshots.join(',') }).toString();
@@ -8287,7 +8291,6 @@
 
       try {
         const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || 'America/New_York';
-        const returnUrl = window.location.href;
         const res = await fetch(`${CONSUMER_API_BASE}/api/consumer/saved-searches/${encodeURIComponent(id)}/alert?site=${encodeURIComponent(SITE_KEY)}`, {
           method: 'PUT',
           headers: {
@@ -8297,8 +8300,7 @@
           body: JSON.stringify({
             site: SITE_KEY,
             frequency,
-            timezone: tz,
-            returnUrl
+            timezone: tz
           })
         });
         if (res.ok) {

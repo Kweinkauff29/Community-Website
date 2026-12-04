@@ -13,7 +13,7 @@ SNEAK_SERVING_URL = "https://sneak-idx-worker.bonitaspringsrealtors.workers.dev"
 SNEAK_ENV = "production"
 CONSUMER_WORKER_URL = "https://sneak-idx-consumer.bonitaspringsrealtors.workers.dev"
 CONSUMER_AUTH_ENABLED = "true"
-EMAIL_ALERTS_ENABLED = "false"
+EMAIL_ALERTS_ENABLED = "true"
 EMAIL_FROM = "CCOR Property Search <no-reply@ccorealtors.org>"
 
 [[d1_databases]]
