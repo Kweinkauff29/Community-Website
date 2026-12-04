@@ -236,7 +236,13 @@ const MI = (() => {
           svg.appendChild(s('rect', { x: x + 1, y: top, width: Math.max(2, bw - 2), height: h, rx: 3, fill: ser.color }));
         });
         const hit = s('rect', { x: padL + slot * i, y: padT, width: slot, height: H - padT - padB, fill: 'transparent' });
-        if (opts.onClick) { hit.style.cursor = 'pointer'; hit.onclick = () => opts.onClick(i, 0); }
+        if (opts.onClick) {
+          hit.style.cursor = 'pointer';
+          hit.onclick = e => {  // which bar in the group was clicked
+            const b = svg.getBoundingClientRect(), x = (e.clientX - b.left) * W / b.width;
+            opts.onClick(i, Math.max(0, Math.min(k - 1, Math.floor((x - (cx - (bw * k) / 2)) / bw))));
+          };
+        }
         hit.onmouseenter = hit.ontouchstart = () => {
           tip.textContent = '';
           tip.appendChild(el('div', { class: 'mi-tip-h' }, l));

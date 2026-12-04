@@ -54,6 +54,8 @@ export function renderExplore({ member, hubUrl } = {}) {
         <div class="f not-yoy"><span>Period</span><div class="seg" id="c-grain" role="radiogroup" aria-label="Period type"></div></div>
         <div class="f f-range not-yoy"><span>From – to</span><div class="rng"><select id="c-from" aria-label="From"></select><select id="c-to" aria-label="To"></select></div></div>
         <label class="f not-yoy"><span>Break out by</span><select id="c-breakout"></select></label>
+        <label class="f not-yoy"><span>Compare to</span><select id="c-cmp"><option value="year">Same period last year</option><option value="prev">Previous period</option></select></label>
+        <label class="f tog not-yoy"><input type="checkbox" id="c-ly"><span>Show comparison</span></label>
         <label class="f tog not-yoy"><input type="checkbox" id="c-rate"><span>Show mortgage rate</span></label>
       </section>
 
@@ -66,6 +68,8 @@ export function renderExplore({ member, hubUrl } = {}) {
         <section class="rings" id="rings"></section>
         <div class="yoy-charts" id="yoy-charts"></div>
       </section>
+
+      <section class="card hl not-yoy" id="hl" aria-live="polite"></section>
 
       <section class="card not-yoy">
         <div class="card-h"><div><h2 id="chart-h">Trend</h2><p class="muted" id="chart-note"></p></div></div>
@@ -176,6 +180,14 @@ const EXPLORE_CSS = `
 .yoy-charts { display: grid; grid-template-columns: 1fr 1fr; gap: 0 18px; }
 .yoy-charts h3 { margin: 0 0 6px; font-size: 15.5px; }
 @media (max-width: 900px) { .yoy-charts { grid-template-columns: minmax(0, 1fr); } }
+.hl { display: flex; flex-wrap: wrap; gap: 14px 28px; align-items: center; padding: 18px 22px; cursor: pointer; }
+.hl .hl-main small { display: block; font-size: 12.5px; color: var(--mi-muted); font-weight: 600; text-transform: uppercase; letter-spacing: .04em; }
+.hl .hl-main b { display: block; font-size: 34px; letter-spacing: -.02em; line-height: 1.15; }
+.hl .hl-cmp { display: flex; flex-direction: column; gap: 2px; padding-left: 22px; border-left: 1px solid var(--mi-line); }
+.hl .hl-cmp .pill { align-self: flex-start; font-weight: 700; font-size: 14px; border-radius: 999px; padding: 3px 10px; }
+.hl .hl-cmp span { font-size: 13px; color: var(--mi-muted); }
+.hl .hl-note { flex-basis: 100%; font-size: 13px; color: var(--mi-muted); margin: 0; }
+@media (max-width: 640px) { .hl .hl-cmp { padding-left: 0; border-left: 0; } }
 .click-hint { font-size: 12.5px; color: var(--mi-muted); margin: 6px 0 0; }
 ${DRILL_CSS}
 .ex-grid > *, .ex-main > * { min-width: 0; }
@@ -215,6 +227,8 @@ const state = {
   from: qs.get('from') || '', to: qs.get('to') || '',
   breakout: qs.get('breakout') || 'none',
   rate: qs.get('rate') === '1',
+  cmp: qs.get('cmp') === 'prev' ? 'prev' : 'year',
+  ly: qs.get('ly') !== '0',
   window: WINDOWS[qs.get('window')] ? qs.get('window') : 'ytd',
   f: {}, r: {},
 };
@@ -228,6 +242,8 @@ function params(extra) {
   if (state.to) p.set('to', state.to);
   if (state.breakout !== 'none') p.set('breakout', state.breakout);
   if (state.rate) p.set('rate', '1');
+  if (state.cmp !== 'year') p.set('cmp', state.cmp);
+  if (!state.ly) p.set('ly', '0');
   if (state.view === 'yoy') p.set('window', state.window);
   for (const k of LIST_KEYS) for (const v of state.f[k]) p.append(k, v);
   for (const [k] of RANGES) { const [a, b] = state.r[k]; if (a !== '') p.set(k + '_min', a); if (b !== '') p.set(k + '_max', b); }
@@ -396,6 +412,9 @@ function renderControls() {
   $('c-rate').disabled = state.view !== 'trend';
 }
 $('c-rate').onchange = () => { state.rate = $('c-rate').checked; changed(); };
+$('c-cmp').value = state.cmp; $('c-ly').checked = state.ly;
+$('c-cmp').onchange = () => { state.cmp = $('c-cmp').value; syncUrl(); if (last) draw(last); };
+$('c-ly').onchange = () => { state.ly = $('c-ly').checked; syncUrl(); if (last) draw(last); };
 
 function renderFilters() {
   chipGroup($('f-type'), Object.entries(LISTS.types).filter(([k]) => k !== 'all' && k !== 'other'), 'type');
@@ -424,7 +443,7 @@ async function changed() {
   if (state.view === 'yoy') {
     $('ex-title').textContent = 'Year vs year';
     $('yoy').style.opacity = '.45';
-    const p = params(); ['metric', 'view', 'grain', 'from', 'to', 'breakout', 'rate'].forEach(k => p.delete(k));
+    const p = params(); ['metric', 'view', 'grain', 'from', 'to', 'breakout', 'rate', 'cmp', 'ly'].forEach(k => p.delete(k));
     try {
       const d = await MI.api('yoy?' + p.toString());
       if (id !== reqId) return;
@@ -439,9 +458,10 @@ async function changed() {
   $('chart').style.opacity = '.45';
   const extra = { metrics: state.metric + (state.rate && state.view === 'trend' && state.metric !== 'mortgage_rate' ? ',mortgage_rate' : '') };
   const p = params(extra);
-  p.delete('view'); p.delete('rate'); p.delete('metric');
-  if (state.view === 'dist') { p.set('breakout', 'price'); p.set('from', state.to); }
-  if (state.view === 'compare') p.set('from', state.to);
+  p.delete('view'); p.delete('rate'); p.delete('metric'); p.delete('cmp'); p.delete('ly');
+  if (state.view === 'dist') p.set('breakout', 'price');
+  // one extra year in front, for "same period last year" and "previous period"
+  p.set('from', yearBefore(state.view === 'trend' ? state.from : state.to));
   try {
     const r = await MI.api('query?' + p.toString());
     if (id !== reqId) return;
@@ -456,7 +476,63 @@ function seriesOf(r) {
   return r.groups.map((g, i) => ({ name: g.label, key: g.key, color: COLORS[i % COLORS.length], values: r.values[g.key][state.metric] }));
 }
 
-function draw(r) {
+/* The query starts a year early. full = everything fetched; r = only the periods on screen. */
+const PER_YEAR = { month: 12, quarter: 4, week: 52, ytd: 1, year: 1 };
+function yearBefore(v) {
+  if (state.grain === 'week') { const d = new Date(v + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() - 364); return d.toISOString().slice(0, 10); }
+  if (state.grain === 'month' || state.grain === 'quarter') return MI.shiftMonth(v, -12);
+  return String(+String(v).slice(0, 4) - 1);
+}
+function visible(full) {
+  const off = Math.min(PER_YEAR[state.grain], full.periods.length - 1);
+  const keep = state.view === 'trend' ? off : full.periods.length - 1;
+  const values = {};
+  for (const g in full.values) { values[g] = {}; for (const k in full.values[g]) values[g][k] = full.values[g][k].slice(keep); }
+  return { r: { ...full, periods: full.periods.slice(keep), values }, keep };
+}
+const cmpStep = () => state.cmp === 'year' ? PER_YEAR[state.grain] : 1;
+function changeOf(cur, prev, f) {
+  if (cur == null || prev == null) return null;
+  if (f === 'pct1' || f === 'pct2raw') { const d = (cur - prev) * (f === 'pct1' ? 100 : 1); return { up: d >= 0, zero: Math.abs(d) < 0.05, text: (d >= 0 ? '+' : '−') + Math.abs(d).toFixed(1) + ' pts' }; }
+  if (!prev) return null;
+  const c = (cur - prev) / Math.abs(prev) * 100;
+  return { up: c >= 0, zero: Math.abs(c) < 0.05, text: (c >= 0 ? '↑ ' : '↓ ') + Math.abs(c).toFixed(1) + '%' };
+}
+function cmpBox(ch, label, good) {
+  const box = MI.el('div', { class: 'hl-cmp' });
+  const pill = MI.el('span', { class: 'pill' }, ch ? ch.text : '—');
+  const tone = !ch || ch.zero ? 'var(--mi-muted)' : toneOf(ch.up, good);
+  pill.style.color = tone; pill.style.background = 'color-mix(in srgb, ' + tone + ' 12%, transparent)';
+  box.appendChild(pill); box.appendChild(MI.el('span', {}, label));
+  return box;
+}
+function headline(full) {
+  const hl = $('hl'); hl.textContent = '';
+  const m = METRICS[state.metric];
+  if (full.groups.length !== 1) {
+    hl.appendChild(MI.el('p', { class: 'hl-note' }, 'Broken out by group: each group\'s change vs ' + (state.cmp === 'year' ? 'the same period last year' : 'the previous period') + ' is in the table below.'));
+    hl.onclick = null; hl.style.cursor = 'default'; hl.title = '';
+    return;
+  }
+  const g = full.groups[0].key, vals = full.values[g][state.metric], fi = full.periods.length - 1;
+  const p = full.periods[fi], cur = vals[fi];
+  const main = MI.el('div', { class: 'hl-main' });
+  main.appendChild(MI.el('small', {}, p.label + ' · ' + m.label));
+  main.appendChild(MI.el('b', {}, MI.fmt(cur, m.format)));
+  hl.appendChild(main);
+  const order = state.cmp === 'year' ? [PER_YEAR[state.grain], 1] : [1, PER_YEAR[state.grain]];
+  [...new Set(order)].forEach(st => {
+    const j = fi - st; if (j < 0) return;
+    hl.appendChild(cmpBox(changeOf(cur, vals[j], m.format), 'vs ' + full.periods[j].label + ' (' + MI.fmt(vals[j], m.format) + ')', m.good));
+  });
+  hl.style.cursor = 'pointer'; hl.title = 'See the listings behind ' + p.label;
+  hl.onclick = () => openDrill(full, fi, seriesOf(full)[0], 'none');
+}
+
+function draw(full) {
+  const vis = visible(full), r = vis.r, keep = vis.keep;
+  headline(full);
+  const fser = seriesOf(full), step = cmpStep();
   const m = METRICS[state.metric];
   const per = r.periods;
   const span = per.length > 1 ? per[0].label + ' – ' + per[per.length - 1].label : per[0].label;
@@ -472,44 +548,69 @@ function draw(r) {
     $('chart-h').textContent = 'Trend';
     const rate = state.rate && state.metric !== 'mortgage_rate' ? Object.values(r.values)[0]?.mortgage_rate : null;
     if (state.rate && rate) { const it = MI.el('span'); const sw = MI.el('i', { class: 'dash' }); sw.style.borderColor = RATE_COLOR; it.appendChild(sw); it.appendChild(document.createTextNode('30-yr mortgage rate (right axis)')); legend.appendChild(it); }
-    MI.lineChart($('chart'), { periods: per.map(p => p.id), labels: state.grain === 'month' || state.grain === 'week' ? null : per.map(p => p.label), series: ser.map(s => ({ ...s, width: ser.length > 4 ? 1.75 : 2.25, area: ser.length === 1 })), format: m.format, height: 340, label: m.label,
+    const lines = ser.map(s => ({ ...s, width: ser.length > 4 ? 1.75 : 2.25, area: ser.length === 1 }));
+    if (state.ly && ser.length === 1) {
+      const cname = state.cmp === 'year' ? 'Same period last year' : 'Previous period';
+      lines.push({ name: cname, values: per.map((_, i) => { const j = keep + i - step; return j >= 0 ? fser[0].values[j] : null; }), color: 'var(--mi-muted)', dash: true, width: 1.5 });
+      if (!showLegend) { const it = MI.el('span'); const sw = MI.el('i'); sw.style.background = COLORS[0]; it.appendChild(sw); it.appendChild(document.createTextNode(m.label)); legend.appendChild(it); }
+      const it = MI.el('span'); const sw = MI.el('i', { class: 'dash' }); sw.style.borderColor = 'var(--mi-muted)'; it.appendChild(sw); it.appendChild(document.createTextNode(cname)); legend.appendChild(it);
+    }
+    MI.lineChart($('chart'), { periods: per.map(p => p.id), labels: state.grain === 'month' || state.grain === 'week' ? null : per.map(p => p.label), series: lines, format: m.format, height: 340, label: m.label,
       overlay: rate ? { name: '30-yr rate', values: rate, format: 'pct2raw', color: RATE_COLOR } : null,
-      onClick: (i, k) => openDrill(r, i, ser[k]) });
+      onClick: (i, k) => { if (k < ser.length) openDrill(r, i, ser[k]); else if (keep + i - step >= 0) openDrill(full, keep + i - step, fser[0]); } });
   } else {
     const isDist = state.view === 'dist';
     $('chart-h').textContent = isDist ? 'Price distribution · ' + per[per.length - 1].label : 'Comparison · ' + per[per.length - 1].label;
     if (!isDist && state.breakout === 'none') note = 'Choose a breakout to compare groups side by side.';
-    const i = per.length - 1;
-    MI.barChart($('chart'), { labels: ser.map(s => s.name), series: [{ name: m.label, color: 'var(--mi-accent)', values: ser.map(s => s.values[i]) }], format: m.format, height: 340, label: m.label,
-      onClick: j => openDrill(r, i, ser[j], isDist ? 'price' : state.breakout) });
+    const i = per.length - 1, fi = full.periods.length - 1, pi = fi - step;
+    const bars = [{ name: per[i].label, color: 'var(--mi-accent)', values: ser.map(s => s.values[i]) }];
+    if (state.ly && pi >= 0) {
+      bars.push({ name: full.periods[pi].label, color: 'color-mix(in srgb, var(--mi-muted) 45%, transparent)', values: fser.map(s => s.values[pi]) });
+      legend.textContent = '';
+      for (const b of bars) { const it = MI.el('span'); const sw = MI.el('i'); sw.style.background = b.color; it.appendChild(sw); it.appendChild(document.createTextNode(b.name)); legend.appendChild(it); }
+    }
+    MI.barChart($('chart'), { labels: ser.map(s => s.name), series: bars, format: m.format, height: 340, label: m.label,
+      onClick: (j, k) => k ? openDrill(full, pi, fser[j], isDist ? 'price' : state.breakout) : openDrill(r, i, ser[j], isDist ? 'price' : state.breakout) });
   }
   $('chart-note').textContent = note;
   const how = $('how'); how.textContent = '';
   how.appendChild(MI.el('b', {}, m.label + ': ')); how.appendChild(document.createTextNode(m.how));
-  table(r, ser);
+  table(r, ser, full, keep);
 }
 const titleFirst = s => s ? s[0].toUpperCase() + s.slice(1) : '';
 
-function rows(r, ser) {
+function rows(r, ser, full, keep) {
   const m = METRICS[state.metric];
+  const step = cmpStep(), fser = seriesOf(full);
+  const cmpHead = state.cmp === 'year' ? 'Same period last year' : 'Previous period';
   if (state.view !== 'trend') {
-    const i = r.periods.length - 1;
-    return { head: [state.view === 'dist' ? 'Price range' : (LISTS.breakouts[state.breakout] || {}).label || 'Group', m.label], body: ser.map(s => [s.name, s.values[i]]), fmt: [null, m.format] };
+    const i = r.periods.length - 1, pi = full.periods.length - 1 - step;
+    const head = [state.view === 'dist' ? 'Price range' : (LISTS.breakouts[state.breakout] || {}).label || 'Group', r.periods[i].label];
+    if (pi < 0) return { head, body: ser.map(s => [s.name, s.values[i]]), fmt: [null, m.format] };
+    head.push(full.periods[pi].label, 'Change');
+    return { head, body: ser.map((s, j) => { const pv = fser[j].values[pi], c = changeOf(s.values[i], pv, m.format); return [s.name, s.values[i], pv, c ? c.text : '—']; }), fmt: [null, m.format, m.format, 'raw'] };
+  }
+  if (ser.length === 1) {
+    const head = ['Period', m.label, cmpHead, 'Change'];
+    const body = r.periods.map((p, i) => { const j = keep + i - step, pv = j >= 0 ? fser[0].values[j] : null, c = changeOf(ser[0].values[i], pv, m.format); return [p.label, ser[0].values[i], pv, c ? c.text : '—']; });
+    const rate = state.rate ? Object.values(r.values)[0]?.mortgage_rate : null;
+    if (rate) { head.push('30-yr rate'); body.forEach((b, i) => b.push(rate[i])); }
+    return { head, body, fmt: [null, m.format, m.format, 'raw', ...(rate ? ['pct2raw'] : [])] };
   }
   const rate = state.rate ? Object.values(r.values)[0]?.mortgage_rate : null;
   const head = ['Period', ...ser.map(s => ser.length > 1 ? s.name : m.label), ...(rate ? ['30-yr rate'] : [])];
   const body = r.periods.map((p, i) => [p.label, ...ser.map(s => s.values[i]), ...(rate ? [rate[i]] : [])]);
   return { head, body, fmt: [null, ...ser.map(() => m.format), ...(rate ? ['pct2raw'] : [])] };
 }
-function table(r, ser) {
+function table(r, ser, full, keep) {
   const t = $('tbl'); t.textContent = '';
-  const { head, body, fmt } = rows(r, ser);
+  const { head, body, fmt } = rows(r, ser, full, keep);
   const th = MI.el('thead'), tr = MI.el('tr');
   head.forEach(h => tr.appendChild(MI.el('th', {}, h))); th.appendChild(tr); t.appendChild(th);
   const tb = MI.el('tbody');
   for (const row of body.slice().reverse()) {
     const tr2 = MI.el('tr');
-    row.forEach((v, j) => tr2.appendChild(MI.el('td', {}, j === 0 ? v : MI.fmt(v, fmt[j]))));
+    row.forEach((v, j) => tr2.appendChild(MI.el('td', {}, j === 0 || fmt[j] === 'raw' ? v : MI.fmt(v, fmt[j]))));
     tb.appendChild(tr2);
   }
   t.appendChild(tb);
@@ -525,7 +626,7 @@ function save(blob, name) {
 }
 $('act-csv').onclick = () => {
   if (!last) return;
-  const { head, body } = rows(last, seriesOf(last));
+  const v = visible(last); const { head, body } = rows(v.r, seriesOf(v.r), last, v.keep);
   const cell = v => { const s = v == null ? '' : String(v); return /[",\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
   const lines = [head, ...body].map(r => r.map(cell).join(','));
   lines.push('', cell(titleFirst(last.summary)), cell(SOURCE));
@@ -698,7 +799,7 @@ function drawYoy(d) {
 function openDrill(r, i, ser, breakoutKey, metricArg) {
   const mk = metricArg || state.metric, p = r.periods[i], bo = breakoutKey || state.breakout;
   const q = params({ metric: mk, a: p.a, b: p.b });
-  ['view', 'rate', 'from', 'to', 'grain', 'breakout', 'window'].forEach(k => q.delete(k));
+  ['view', 'rate', 'from', 'to', 'grain', 'breakout', 'window', 'cmp', 'ly'].forEach(k => q.delete(k));
   if (bo !== 'none') { q.set('breakout', bo); q.set('group', ser.key); }
   MI.drill.open({ q, metric: METRICS[mk], value: ser.values[i], period: p.label, group: bo !== 'none' ? ser.name : '' });
 }
