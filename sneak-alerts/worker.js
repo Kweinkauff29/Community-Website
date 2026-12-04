@@ -421,6 +421,10 @@ function renderUnsubscribePage({ success, status = 200, title = 'Email Alerts', 
         <p style="font-size:15px;line-height:1.5;color:#cbd5e1;margin:0 0 24px 0;">
             ${escapeHtml(message)}
         </p>
+        ${token ? `<form method="post" action="/api/alerts/unsubscribe">
+            <input type="hidden" name="token" value="${escapeHtml(token)}">
+            <button type="submit" style="margin:0 0 18px;padding:10px 16px;border:0;border-radius:6px;background:#38bdf8;color:#082f49;font-weight:700">Turn off alerts</button>
+        </form>` : ''}
         <div style="font-size:12px;color:#64748b;border-top:1px solid rgba(255,255,255,0.08);padding-top:16px;">
             You can re-enable alerts anytime from your Saved Searches in the property search.
         </div>

@@ -1041,7 +1041,10 @@ describe('SNEAK IDX Phase 7.3C2A.1 — Alert Delivery Correctness, Concurrency &
         const unsubReq = new Request(`https://alerts.staging/api/alerts/unsubscribe?token=${encodeURIComponent(token)}`);
         const preview = await alertWorker.fetch(unsubReq, env);
         assert.equal(preview.status, 200);
-        assert.match(await preview.text(), /Turn off listing alerts/);
+        const confirmation = await preview.text();
+        assert.match(confirmation, /Turn off listing alerts/);
+        assert.match(confirmation, /<form method="post" action="\/api\/alerts\/unsubscribe">/);
+        assert.match(confirmation, /<button[^>]*>Turn off alerts<\/button>/);
         assert.equal(db.tables.sneak_consumer_search_alerts.find(a => a.id === 'calert_1').enabled, 1);
 
         const unsubRes = await alertWorker.fetch(new Request('https://alerts.staging/api/alerts/unsubscribe', {
