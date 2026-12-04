@@ -7,6 +7,7 @@
 
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import worker, {
     runListingDelta,
@@ -122,6 +123,8 @@ function createTestDatabase() {
         );
     `);
 
+    sqlite.exec(readFileSync(new URL('../migrations/0040_sneak_foreclosure_search.sql', import.meta.url), 'utf8'));
+
     return {
         sqlite,
         d1: {
@@ -211,7 +214,7 @@ describe('SNEAK IDX Phase 7.4B2A.4 — Production Sync Operational Hardening', (
     test('1. Empty D1 + No Cursor executes Full Inventory Bootstrap (running state persisted, cursor committed, MediaJSON populated)', async () => {
         const { d1, sqlite } = createTestDatabase();
         const listings = [
-            mockBridgeListing('LST_BOOT_1', { ModificationTimestamp: '2026-06-01T12:00:00.000Z' }),
+            mockBridgeListing('LST_BOOT_1', { ModificationTimestamp: '2026-06-01T12:00:00.000Z', SpecialListingConditions: ['Real Estate Owned'] }),
             mockBridgeListing('LST_BOOT_2', { ModificationTimestamp: '2026-07-20T15:30:00.000Z' }),
             mockBridgeListing('LST_BOOT_3', { ModificationTimestamp: '2026-08-30T09:00:00.000Z' })
         ];
@@ -247,6 +250,7 @@ describe('SNEAK IDX Phase 7.4B2A.4 — Production Sync Operational Hardening', (
             // Verify D1 records
             const rows = sqlite.prepare("SELECT * FROM sneak_listings ORDER BY ListingKey ASC").all();
             assert.equal(rows.length, 3);
+            assert.deepEqual(rows.map(row => row.ForeclosureYN), [1, 0, 0]);
             assert.equal(rows[0].PrimaryPhoto, 'https://images.example.com/LST_BOOT_1/1.jpg');
             assert.equal(JSON.parse(rows[0].MediaJSON).length, 2);
 

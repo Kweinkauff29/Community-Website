@@ -61,7 +61,8 @@ export const SELECT_PARAM = [
     "PoolPrivateYN",
     "GarageSpaces",
     "NewConstructionYN",
-    "Zoning"
+    "Zoning",
+    "SpecialListingConditions"
 ].join(",");
 
 export const DETERMINISTIC_ORDERBY = "ListingKey asc";

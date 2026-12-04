@@ -171,6 +171,7 @@ export function normalizeSearchState(rawState) {
     const spatial = search.spatialState ?? search.spatial;
     const normalized = {
         propertyType: ['sale', 'rental', 'commercial', 'land'].includes(search.propertyType) ? search.propertyType : 'sale',
+        ...(search.foreclosure === true ? { foreclosure: true } : {}),
         q: (typeof q === 'string' && q.trim().length <= 150) ? q.trim() : null,
         minPrice: (typeof minPrice === 'number' && minPrice > 0) ? minPrice : null,
         maxPrice: (typeof maxPrice === 'number' && maxPrice > 0) ? maxPrice : null,

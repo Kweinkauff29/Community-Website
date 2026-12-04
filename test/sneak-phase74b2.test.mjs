@@ -75,13 +75,13 @@ describe('Phase 7.4B2 production isolation and cutover safety', () => {
         }
     });
 
-    test('fresh canonical migration chain applies through 0039 with zero FK violations', () => {
+    test('fresh canonical migration chain applies through 0040 with zero FK violations', () => {
         const db = new DatabaseSync(':memory:');
         try {
             db.exec('PRAGMA foreign_keys = ON;');
             const files = fs.readdirSync(path.join(rootDir, 'migrations')).filter(name => /^\d{4}_.+\.sql$/.test(name)).sort();
             for (const file of files) db.exec(fs.readFileSync(path.join(rootDir, 'migrations', file), 'utf8'));
-            assert.equal(files.at(-1), '0039_sneak_assistant.sql');
+            assert.equal(files.at(-1), '0040_sneak_foreclosure_search.sql');
             assert.deepEqual(db.prepare('PRAGMA foreign_key_check').all(), []);
         } finally {
             db.close();

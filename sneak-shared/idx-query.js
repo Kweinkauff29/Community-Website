@@ -147,6 +147,7 @@ export function buildCommonListingFilters(params, site) {
     const newConstruction = get('newConstruction');
     const openHouseOnly = get('openHouse') === '1' || get('openHouseOnly') === 'true' || get('openHouse') === true ||
                           get('openHouses') === '1' || get('openHouses') === 'true' || get('open_houses') === '1' || get('open_houses') === 'true';
+    const foreclosureOnly = ['1', 'true', true].includes(get('foreclosure'));
     const priceReduced = get('priceReduced') === '1' || get('priceReduced') === 'true' || get('priceReduced') === true;
     const newListingDays = parseInt(get('newListingDays'), 10) || null;
     const zoning = (get('zoning') || '').trim();
@@ -366,6 +367,9 @@ export function buildCommonListingFilters(params, site) {
     if (newListingDays !== null && newListingDays > 0) {
         whereClauses.push("ListingContractDate >= date('now', ?)");
         bindValues.push(`-${newListingDays} days`);
+    }
+    if (foreclosureOnly) {
+        whereClauses.push("ForeclosureYN = 1");
     }
     if (openHouseOnly) {
         whereClauses.push("ListingKey IN (SELECT DISTINCT ListingKey FROM sneak_open_houses WHERE (OpenHouseDate IS NULL OR OpenHouseDate >= date('now')))");
@@ -702,6 +706,7 @@ export function buildSavedSearchListingParams(state) {
 
     if (s.propertyType) params.set('propertyType', s.propertyType);
     if (s.q) params.set('q', s.q);
+    if (s.foreclosure) params.set('foreclosure', '1');
     if (s.minPrice !== null && s.minPrice !== undefined) params.set('minPrice', String(s.minPrice));
     if (s.maxPrice !== null && s.maxPrice !== undefined) params.set('maxPrice', String(s.maxPrice));
     if (s.beds !== null && s.beds !== undefined) params.set('beds', String(s.beds));

@@ -78,7 +78,9 @@ export function transformListingRecord(r) {
         PoolPrivateYN: (r.PoolPrivateYN === true || r.PoolPrivateYN === 1) ? 1 : 0,
         GarageSpaces: r.GarageSpaces != null ? Number(r.GarageSpaces) : 0,
         NewConstructionYN: (r.NewConstructionYN === true || r.NewConstructionYN === 1) ? 1 : 0,
-        Zoning: r.Zoning ?? null
+        Zoning: r.Zoning ?? null,
+        ForeclosureYN: (Array.isArray(r.SpecialListingConditions) ? r.SpecialListingConditions : [r.SpecialListingConditions])
+            .some(value => typeof value === 'string' && /^(?:inforeclosure|realestateowned)$/i.test(value.replace(/[^a-z]/gi, ''))) ? 1 : 0
     };
 }
 

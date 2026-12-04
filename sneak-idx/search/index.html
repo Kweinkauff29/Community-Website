@@ -4070,6 +4070,8 @@
     let currentPage = 1;
     let totalPages = 1;
     let totalCount = 0;
+    const foreclosureLanding = urlParams.get('foreclosure') === '1';
+    let filterForeclosure = foreclosureLanding;
     let currentPropertyType = urlParams.get('propertyType') || 'sale';
     let currentDetail = null;
     let detailIdx = 0;
@@ -5285,6 +5287,7 @@
       const p = new URLSearchParams();
       p.set('site', SITE_KEY);
       p.set('propertyType', currentPropertyType);
+      if (filterForeclosure) p.set('foreclosure', '1');
 
       // Search Box
       const q = (document.getElementById('searchInput').value || '').trim();
@@ -7855,6 +7858,7 @@
       const state = {
         version: 1,
         propertyType: currentPropertyType,
+        ...(filterForeclosure ? { foreclosure: true } : {}),
         q: q || null,
         minPrice: PRICE_STEPS[priceMinIdx] || null,
         maxPrice: PRICE_STEPS[priceMaxIdx] || null,
@@ -7885,6 +7889,7 @@
 
       // 2. Property Category
       if (s.propertyType) {
+        filterForeclosure = foreclosureLanding || s.foreclosure === true;
         currentPropertyType = s.propertyType;
         document.querySelectorAll('#propertyTypePills .pill-btn').forEach(b => {
           b.classList.toggle('active', b.dataset.type === currentPropertyType);

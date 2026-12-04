@@ -39,6 +39,7 @@
     let scriptMaxPrice = currentScript.getAttribute('data-max-price');
     let scriptPropType = currentScript.getAttribute('data-property-type');
     let scriptAgent = currentScript.getAttribute('data-agent') || currentScript.getAttribute('data-agent-mls-id');
+    let scriptForeclosure = currentScript.getAttribute('data-foreclosure');
     let scriptOpenHouses = currentScript.getAttribute('data-open-houses') || currentScript.getAttribute('data-open-house');
     let scriptFeatured = currentScript.getAttribute('data-featured');
     let scriptHeading = currentScript.getAttribute('data-heading');
@@ -84,6 +85,7 @@
         if (!scriptMaxPrice) scriptMaxPrice = containerEl.getAttribute('data-max-price');
         if (!scriptPropType) scriptPropType = containerEl.getAttribute('data-property-type');
         if (!scriptAgent) scriptAgent = containerEl.getAttribute('data-agent') || containerEl.getAttribute('data-agent-mls-id');
+        if (!scriptForeclosure) scriptForeclosure = containerEl.getAttribute('data-foreclosure');
         if (!scriptOpenHouses) scriptOpenHouses = containerEl.getAttribute('data-open-houses') || containerEl.getAttribute('data-open-house');
         if (!scriptFeatured) scriptFeatured = containerEl.getAttribute('data-featured');
         if (!scriptHeading) scriptHeading = containerEl.getAttribute('data-heading');
@@ -340,6 +342,7 @@
             if (scriptBaths) filters.baths = scriptBaths;
             if (scriptPropType) filters.propertyType = scriptPropType;
             if (scriptAgent) filters.agent = scriptAgent;
+            if (scriptForeclosure === '1' || scriptForeclosure === 'true') filters.foreclosure = '1';
             if (scriptOpenHouses === 'true' || scriptOpenHouses === '1') filters.openHouses = '1';
             if (scriptFeatured === 'true' || scriptFeatured === '1') filters.featured = '1';
             if (scriptHeading) filters.heading = scriptHeading;
@@ -408,6 +411,7 @@
         if (routeFilters.agent) {
             iframeUrl += `&agent=${encodeURIComponent(routeFilters.agent)}`;
         }
+        if (routeFilters.foreclosure) iframeUrl += '&foreclosure=1';
         if (routeFilters.openHouses) {
             iframeUrl += `&openHouses=1`;
         }

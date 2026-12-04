@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { buildCommonListingFilters } from '../sneak-shared/idx-query.js';
+import { buildCommonListingFilters, buildSavedSearchListingParams } from '../sneak-shared/idx-query.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -65,6 +65,16 @@ test('SNEAK QUICK SEARCH & LOCATION ROUTING SUITE', async (t) => {
         assert.ok(res6.bindValues.includes(300000));
         assert.ok(res6.bindValues.includes(500000));
         assert.ok(res6.bindValues.includes(2));
+    });
+
+    await t.test('Foreclosure filter is explicit and survives restoring a saved search', () => {
+        const ordinarySearch = buildCommonListingFilters(new URLSearchParams(), mockSite);
+        const foreclosureSearch = buildCommonListingFilters(new URLSearchParams('foreclosure=1'), mockSite);
+        const savedSearch = buildSavedSearchListingParams({ search: { propertyType: 'sale', foreclosure: true } });
+        assert.ok(foreclosureSearch.valid);
+        assert.ok(foreclosureSearch.whereClauses.includes('ForeclosureYN = 1'));
+        assert.ok(!ordinarySearch.whereClauses.includes('ForeclosureYN = 1'));
+        assert.equal(savedSearch.get('foreclosure'), '1');
     });
 
     await t.test('2. Embed Loader: Quick Search widget type and query forwarding', () => {

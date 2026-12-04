@@ -36,8 +36,8 @@ const upsertSql = `
         ListOfficeKey, ListOfficeName, ListOfficePhone, ListOfficeMlsId,
         InternetEntireListingDisplayYN, InternetAddressDisplayYN,
         OriginatingSystemKey, OriginatingSystemName,
-        WaterfrontYN, PoolPrivateYN, GarageSpaces, NewConstructionYN, Zoning
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        WaterfrontYN, PoolPrivateYN, GarageSpaces, NewConstructionYN, Zoning, ForeclosureYN
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT(ListingKey) DO UPDATE SET
         ListingId = excluded.ListingId,
         ListPrice = excluded.ListPrice,
@@ -86,10 +86,12 @@ const upsertSql = `
         PoolPrivateYN = excluded.PoolPrivateYN,
         GarageSpaces = excluded.GarageSpaces,
         NewConstructionYN = excluded.NewConstructionYN,
-        Zoning = excluded.Zoning
+        Zoning = excluded.Zoning,
+        ForeclosureYN = excluded.ForeclosureYN
     WHERE excluded.ModificationTimestamp IS NOT sneak_listings.ModificationTimestamp
        OR excluded.StandardStatus IS NOT sneak_listings.StandardStatus
-       OR excluded.ListPrice IS NOT sneak_listings.ListPrice;
+       OR excluded.ListPrice IS NOT sneak_listings.ListPrice
+       OR excluded.ForeclosureYN IS NOT sneak_listings.ForeclosureYN;
 `;
 
 const deleteSql = `DELETE FROM sneak_listings WHERE ListingKey = ?;`;
@@ -107,7 +109,7 @@ function createUpsertStatement(db, row) {
         row.ListOfficeKey, row.ListOfficeName, row.ListOfficePhone, row.ListOfficeMlsId,
         row.InternetEntireListingDisplayYN, row.InternetAddressDisplayYN,
         row.OriginatingSystemKey, row.OriginatingSystemName,
-        row.WaterfrontYN, row.PoolPrivateYN, row.GarageSpaces, row.NewConstructionYN, row.Zoning
+        row.WaterfrontYN, row.PoolPrivateYN, row.GarageSpaces, row.NewConstructionYN, row.Zoning, row.ForeclosureYN
     );
 }
 
