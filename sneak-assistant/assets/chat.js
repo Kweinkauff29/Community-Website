@@ -66,5 +66,10 @@
     event.preventDefault();
     send(input.value.trim());
   });
-  for (const button of document.querySelectorAll('.suggestions button')) button.addEventListener('click',() => send(button.textContent));
+  for (const button of document.querySelectorAll('.suggestions button')) {
+    button.addEventListener('click', () => send(button.textContent));
+    button.disabled = false;
+  }
+  input.disabled = false;
+  submit.disabled = false;
 })();

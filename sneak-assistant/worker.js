@@ -14,10 +14,10 @@ function assistantPage(site) {
 <body><main><header><span class="eyebrow">Website assistant</span><h1>Ask about ${name}</h1></header>
 <div id="conversation" role="log" aria-label="Conversation" aria-live="polite"></div>
 <div class="suggestions" aria-label="Suggested questions">
-<button type="button">Find homes under $750k</button><button type="button">How do I sign in?</button><button type="button">How can I contact you?</button>
+<button type="button" disabled>Find homes under $750k</button><button type="button" disabled>How do I sign in?</button><button type="button" disabled>How can I contact you?</button>
 </div>
 <form id="question"><label for="message">Ask a question</label><div class="input">
-<input id="message" name="message" maxlength="600" required placeholder="Search homes or ask about this website" autocomplete="off"><button type="submit">Send</button></div></form>
+<input id="message" disabled name="message" maxlength="600" required placeholder="Search homes or ask about this website" autocomplete="off"><button type="submit" disabled>Send</button></div></form>
 <p class="note">AI can make mistakes. Please leave passwords and personal information out of your message.</p>
 </main></body></html>`,{headers:{
         'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store','Referrer-Policy':'no-referrer',
