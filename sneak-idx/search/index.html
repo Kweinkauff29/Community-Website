@@ -885,6 +885,8 @@
       flex: 1;
       height: 100%;
       position: relative;
+      /* Keep map tool and Leaflet z-indexes below the search toolbar. */
+      isolation: isolate;
     }
 
     #map {
@@ -4383,23 +4385,20 @@
         if (subInput) subInput.value = cleanSub;
       }
 
-      if (urlLocation) {
-        let cleanLoc = urlLocation.replace(/,\s*(fl|florida)$/i, '').trim();
-        const lowerLoc = cleanLoc.toLowerCase();
-        const matchedCity = SWFL_KNOWN_CITIES.find(c => c === lowerLoc || lowerLoc.startsWith(c) || lowerLoc === c + ', fl');
-        if (matchedCity && !drawerState.cities.length) {
-          const formattedCity = matchedCity.split(' ').map(w => w.charAt(0).toUpperCase() + w.slice(1)).join(' ');
-          drawerState.cities = [formattedCity];
-          centerMapOnCity(formattedCity);
-        } else if (!drawerState.subdivision && !urlSubdivision) {
-          if (cleanLoc.includes(',')) {
-            const parts = cleanLoc.split(',').map(s => s.trim());
-            drawerState.subdivision = parts[0];
+      let initialQuery = urlParams.get('q');
+      if (urlLocation && !urlCity && !urlSubdivision && !initialQuery) {
+        const cleanLoc = urlLocation.replace(/,\s*(fl|florida)$/i, '').trim();
+        if (/^\d/.test(cleanLoc)) {
+          initialQuery = cleanLoc;
+        } else {
+          const place = cleanLoc.split(',')[0].trim();
+          if (SWFL_KNOWN_CITIES.includes(place.toLowerCase())) {
+            drawerState.cities = [place];
+            centerMapOnCity(place);
           } else {
-            drawerState.subdivision = cleanLoc;
+            drawerState.subdivision = place;
+            document.getElementById('drawerSubdivision').value = place;
           }
-          const subInput = document.getElementById('drawerSubdivision');
-          if (subInput) subInput.value = drawerState.subdivision;
         }
       }
 
@@ -4447,8 +4446,8 @@
       renderDrawerSubtypes();
 
       // Read initial search query if present
-      if (urlParams.get('q')) {
-        document.getElementById('searchInput').value = urlParams.get('q');
+      if (initialQuery) {
+        document.getElementById('searchInput').value = initialQuery;
         document.getElementById('searchClearBtn').style.display = 'block';
       }
 
@@ -5346,9 +5345,6 @@
       if (drawerState.zip) p.set('postalCode', drawerState.zip);
       if (drawerState.subdivision) p.set('subdivision', drawerState.subdivision);
       if (drawerState.cities.length) p.set('city', drawerState.cities.join(','));
-      if (!drawerState.cities.length && !drawerState.subdivision && urlParams.get('location')) {
-        p.set('location', urlParams.get('location'));
-      }
 
       // Wave-1 Amenities
       if (drawerState.waterfront) p.set('waterfront', '1');

@@ -98,6 +98,35 @@ export function applyListingDisplayControls(item) {
     return transformed;
 }
 
+function streetAddressSearch(value) {
+    const firstLine = value.replace(/,\s*(?=(?:unit|apt|apartment|suite|ste)\b)/i, ' ').split(',')[0].toLowerCase().trim();
+    if (!/^\d+[a-z]?\s+\p{L}/u.test(firstLine)) return null;
+
+    const suffixes = {
+        avenue: 'ave', boulevard: 'blvd', circle: 'cir', court: 'ct',
+        drive: 'dr', lane: 'ln', parkway: 'pkwy', place: 'pl',
+        road: 'rd', street: 'st', terrace: 'ter', trail: 'trl'
+    };
+    const address = firstLine
+        .replace(/\s+(?:unit|apt\.?|apartment|suite|ste\.?)\s+#?\s*(?=[a-z0-9-]+$)|\s+#\s*/g, ' ')
+        .replace(/\b([a-z]+)\.?(?=(?:\s+[a-z]?\d[\w-]*)?$)/, (match, word) =>
+            Object.hasOwn(suffixes, word) ? suffixes[word] : match)
+        .replace(/\s+/g, ' ');
+    const unit = address.match(/\s([a-z]?\d[\w-]*)$/);
+    const escapeLike = input => input.replace(/[!%_]/g, '!$&');
+    return unit
+        ? { pattern: escapeLike(address.slice(0, unit.index)) + ' %', unit: unit[1] }
+        : { pattern: escapeLike(address) + '%', unit: null };
+}
+
+function streetAddressClause(address) {
+    const unitFilter = address.unit ? ' AND LOWER(UnitNumber) = ?' : '';
+    return {
+        clause: "(InternetAddressDisplayYN = 1 AND LOWER(UnparsedAddress) LIKE ? ESCAPE '!'" + unitFilter + ')',
+        binds: address.unit ? [address.pattern, address.unit] : [address.pattern]
+    };
+}
+
 /**
  * Shared filter helper that compiles parameterized SQL query filters
  * for /idx/v1/search, /idx/v1/map, and Alert Worker saved search matching.
@@ -291,8 +320,15 @@ export function buildCommonListingFilters(params, site) {
         if (cleanLoc.includes(',')) {
             cleanLoc = cleanLoc.split(',')[0].trim();
         }
-        whereClauses.push("(LOWER(City) = LOWER(?) OR LOWER(SubdivisionName) LIKE ? OR PostalCode = ? OR LOWER(UnparsedAddress) LIKE ?)");
-        bindValues.push(cleanLoc, `%${cleanLoc.toLowerCase()}%`, cleanLoc, `%${cleanLoc.toLowerCase()}%`);
+        const address = streetAddressSearch(location);
+        if (address) {
+            const lookup = streetAddressClause(address);
+            whereClauses.push(lookup.clause);
+            bindValues.push(...lookup.binds);
+        } else {
+            whereClauses.push("(LOWER(City) = LOWER(?) OR LOWER(SubdivisionName) LIKE ? OR PostalCode = ? OR (InternetAddressDisplayYN = 1 AND LOWER(UnparsedAddress) LIKE ?))");
+            bindValues.push(cleanLoc, `%${cleanLoc.toLowerCase()}%`, cleanLoc, `%${cleanLoc.toLowerCase()}%`);
+        }
     }
 
     // 10. Price Range
@@ -381,9 +417,16 @@ export function buildCommonListingFilters(params, site) {
 
     // 16. Unified Text Search
     if (q) {
-        whereClauses.push("(ListingKey = ? OR ListingId = ? OR PostalCode = ? OR LOWER(UnparsedAddress) LIKE ? OR LOWER(City) LIKE ? OR LOWER(SubdivisionName) LIKE ? OR LOWER(ListAgentFullName) LIKE ? OR LOWER(ListAgentMlsId) = ?)");
-        const likeQ = `%${q.toLowerCase()}%`;
-        bindValues.push(q, q, q, likeQ, likeQ, likeQ, likeQ, q.toLowerCase());
+        const address = streetAddressSearch(q);
+        if (address) {
+            const lookup = streetAddressClause(address);
+            whereClauses.push(lookup.clause);
+            bindValues.push(...lookup.binds);
+        } else {
+            whereClauses.push("(ListingKey = ? OR ListingId = ? OR PostalCode = ? OR (InternetAddressDisplayYN = 1 AND LOWER(UnparsedAddress) LIKE ?) OR LOWER(City) LIKE ? OR LOWER(SubdivisionName) LIKE ? OR LOWER(ListAgentFullName) LIKE ? OR LOWER(ListAgentMlsId) = ?)");
+            const likeQ = `%${q.toLowerCase()}%`;
+            bindValues.push(q, q, q, likeQ, likeQ, likeQ, likeQ, q.toLowerCase());
+        }
     }
 
     // 17. Spatial Filtering: Polygon Mode vs. Radius Mode vs. Viewport Bounding Box Mode

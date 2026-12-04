@@ -301,6 +301,7 @@
             // Parent URL query parameters
             try {
                 const currentUrl = new URL(window.location.href);
+                if (currentUrl.searchParams.has('q')) filters.q = currentUrl.searchParams.get('q');
                 if (currentUrl.searchParams.has('location')) filters.location = currentUrl.searchParams.get('location');
                 if (currentUrl.searchParams.has('subdivision')) filters.subdivision = currentUrl.searchParams.get('subdivision');
                 if (currentUrl.searchParams.has('city')) filters.city = currentUrl.searchParams.get('city');
@@ -375,6 +376,7 @@
         if (deepListSlug) {
             iframeUrl += `&ccor_list=${encodeURIComponent(deepListSlug)}`;
         }
+        if (routeFilters.q) iframeUrl += '&q=' + encodeURIComponent(routeFilters.q);
         if (routeFilters.location) {
             iframeUrl += `&location=${encodeURIComponent(routeFilters.location)}`;
         }

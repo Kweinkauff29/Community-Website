@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import { DatabaseSync } from 'node:sqlite';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildCommonListingFilters, buildSavedSearchListingParams } from '../sneak-shared/idx-query.js';
@@ -65,6 +66,34 @@ test('SNEAK QUICK SEARCH & LOCATION ROUTING SUITE', async (t) => {
         assert.ok(res6.bindValues.includes(300000));
         assert.ok(res6.bindValues.includes(500000));
         assert.ok(res6.bindValues.includes(2));
+    });
+
+    await t.test('Address search matches MLS street and unit formats without matching hidden addresses', () => {
+        const db = new DatabaseSync(':memory:');
+        try {
+            db.exec(`
+                CREATE TABLE listings (ListingKey TEXT, UnparsedAddress TEXT, UnitNumber TEXT,
+                    InternetEntireListingDisplayYN INTEGER, InternetAddressDisplayYN INTEGER,
+                    StandardStatus TEXT, PropertyType TEXT);
+                INSERT INTO listings VALUES
+                    ('match', '8451 Kingbird LOOP 334', '334', 1, 1, 'Active', 'Residential'),
+                    ('other-unit', '8451 Kingbird LOOP 3340', '3340', 1, 1, 'Active', 'Residential'),
+                    ('private', '8451 Kingbird LOOP 334', '334', 1, 0, 'Active', 'Residential'),
+                    ('abbreviated', '234 First AVE 15', '15', 1, 1, 'Active', 'Residential');
+            `);
+            for (const input of ['8451 Kingbird Loop Unit 334', '8451 Kingbird Loop, Apt #334, Estero, FL', '8451 Kingbird Loop #334']) {
+                for (const key of ['q', 'location']) {
+                    const filters = buildCommonListingFilters(new URLSearchParams({[key]:input}), mockSite);
+                    const actual = db.prepare('SELECT ListingKey FROM listings ' + filters.whereSQL).all(...filters.bindValues);
+                    assert.deepEqual(actual.map(row => row.ListingKey), ['match']);
+                }
+            }
+            const abbreviated = buildCommonListingFilters({q:'234 First Avenue Unit 15'}, mockSite);
+            assert.deepEqual(db.prepare('SELECT ListingKey FROM listings ' + abbreviated.whereSQL)
+                .all(...abbreviated.bindValues).map(row => row.ListingKey), ['abbreviated']);
+        } finally {
+            db.close();
+        }
     });
 
     await t.test('Foreclosure filter is explicit and survives restoring a saved search', () => {

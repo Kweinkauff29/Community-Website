@@ -1060,7 +1060,7 @@
         // Priority 3: Raw free-text location
         else if (rawLoc) {
           let clean = rawLoc.replace(/,\s*(fl|florida)$/i, '').trim();
-          if (clean.includes(',')) {
+          if (!/^\d/.test(clean) && clean.includes(',')) {
             // E.g. "Pelican Landing, Bonita Springs" -> primary token is subdivision
             const parts = clean.split(',').map(s => s.trim());
             params.set('subdivision', parts[0]);
