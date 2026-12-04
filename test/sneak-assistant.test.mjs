@@ -64,7 +64,7 @@ test('AI receives excerpts scoped to the requested tenant and current generation
             AI:{run(_model,{ messages }) {
                 assert.match(messages[1].content,/test-a/);
                 assert.doesNotMatch(messages[1].content,/test-b|Old text/);
-                return {response:'The broker speaks German.'};
+                return {choices:[{message:{content:'The broker speaks German.'}}]};
             }}
         },site,'Does the broker speak German?');
         assert.equal(result.answer,'The broker speaks German.');
