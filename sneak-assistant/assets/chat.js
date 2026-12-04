@@ -63,6 +63,7 @@
 
   function showThinking() {
     const message = createMessage('assistant');
+    message.row.classList.add('is-thinking');
     message.bubble.classList.add('thinking');
     message.row.setAttribute('aria-hidden', 'true');
     const dots = document.createElement('span');
@@ -90,14 +91,20 @@
     if (!reducedMotion.matches) {
       const words = text.match(/\s*\S+\s*/g) || [];
       const typed = document.createTextNode('');
+      const arriving = document.createElement('span');
+      arriving.className = 'arriving-word';
       const delay = Math.min(42, 2800 / Math.max(1, words.length));
-      message.paragraph.append(typed);
+      message.paragraph.append(typed, arriving);
       message.paragraph.classList.add('typing');
       if (follow) showLatestMessage();
       for (const word of words) {
         if (reducedMotion.matches) break;
         const keepFollowing = atLatestMessage();
-        typed.appendData(word);
+        typed.appendData(arriving.textContent);
+        arriving.textContent = word;
+        if (typeof arriving.animate === 'function') {
+          arriving.animate([{ opacity: .4 }, { opacity: 1 }], { duration: 120 });
+        }
         if (keepFollowing) showLatestMessage();
         await new Promise(resolve => setTimeout(resolve, delay));
       }
@@ -132,7 +139,7 @@
       });
       const result = await response.json();
       if (!response.ok) throw new Error(result.error);
-      const remaining = 320 - (performance.now() - started);
+      const remaining = 2400 - (performance.now() - started);
       if (!reducedMotion.matches && remaining > 0) {
         await new Promise(resolve => setTimeout(resolve, remaining));
       }
