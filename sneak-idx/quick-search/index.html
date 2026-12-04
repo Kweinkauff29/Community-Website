@@ -852,6 +852,10 @@
       }
 
       async function showSuggestions(query) {
+        if (/^\d/.test(query)) {
+          closeAllPopovers();
+          return;
+        }
         const generation = ++suggestionGeneration;
         const data = await fetchLocations(query);
         if (generation !== suggestionGeneration) return;
@@ -983,6 +987,10 @@
         state.location = q;
         state.city = '';
         state.subdivision = '';
+        if (/^\d/.test(q)) {
+          closeAllPopovers();
+          return;
+        }
 
         debounceTimer = setTimeout(async () => {
           if (!q) {
