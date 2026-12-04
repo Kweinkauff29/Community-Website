@@ -47,15 +47,26 @@ export function renderExplore({ member, hubUrl } = {}) {
 
     <div class="ex-main">
       <section class="card ex-ctl no-print" aria-label="Chart settings">
-        <label class="f f-metric"><span>Metric</span><select id="c-metric"></select></label>
+        <label class="f f-metric not-yoy"><span>Metric</span><select id="c-metric"></select></label>
         <div class="f"><span>View</span><div class="seg" id="c-view" role="radiogroup" aria-label="View"></div></div>
-        <div class="f"><span>Period</span><div class="seg" id="c-grain" role="radiogroup" aria-label="Period type"></div></div>
-        <div class="f f-range"><span>From – to</span><div class="rng"><select id="c-from" aria-label="From"></select><select id="c-to" aria-label="To"></select></div></div>
-        <label class="f"><span>Break out by</span><select id="c-breakout"></select></label>
-        <label class="f tog"><input type="checkbox" id="c-rate"><span>Show mortgage rate</span></label>
+        <div class="f" id="f-window" hidden><span>Compare</span><div class="seg" id="c-window" role="radiogroup" aria-label="Compare window"></div></div>
+        <div class="f not-yoy"><span>Period</span><div class="seg" id="c-grain" role="radiogroup" aria-label="Period type"></div></div>
+        <div class="f f-range not-yoy"><span>From – to</span><div class="rng"><select id="c-from" aria-label="From"></select><select id="c-to" aria-label="To"></select></div></div>
+        <label class="f not-yoy"><span>Break out by</span><select id="c-breakout"></select></label>
+        <label class="f tog not-yoy"><input type="checkbox" id="c-rate"><span>Show mortgage rate</span></label>
       </section>
 
-      <section class="card">
+      <section id="yoy" hidden>
+        <section class="card">
+          <div class="card-h"><div><h2 id="yoy-h">This year vs last year</h2><p class="muted" id="yoy-sub"></p></div></div>
+          <div id="funnel" class="funnel"></div>
+          <p class="click-hint no-print">Click a circle, ring or chart point to see the listings behind it.</p>
+        </section>
+        <section class="rings" id="rings"></section>
+        <div class="yoy-charts" id="yoy-charts"></div>
+      </section>
+
+      <section class="card not-yoy">
         <div class="card-h"><div><h2 id="chart-h">Trend</h2><p class="muted" id="chart-note"></p></div></div>
         <div id="chart" class="ex-chart"></div>
         <div class="legend" id="legend"></div>
@@ -63,7 +74,7 @@ export function renderExplore({ member, hubUrl } = {}) {
         <p class="how" id="how"></p>
       </section>
 
-      <section class="card">
+      <section class="card not-yoy">
         <div class="card-h"><div><h2>The numbers</h2><p class="muted">Every value in the chart. Download as CSV above.</p></div></div>
         <div class="tbl-wrap"><table class="tbl" id="tbl"></table></div>
       </section>
@@ -160,6 +171,19 @@ const EXPLORE_CSS = `
 .defs dl { margin: 14px 0 0; display: grid; grid-template-columns: 240px 1fr; gap: 10px 18px; font-size: 13.5px; }
 .defs dt { font-weight: 700; } .defs dd { margin: 0; color: var(--mi-muted); }
 .src { font-size: 12px; color: var(--mi-muted); }
+.funnel svg { display: block; width: 100%; height: auto; }
+.funnel .fc { cursor: pointer; } .funnel .fc:hover circle.ring { stroke-width: 18; }
+.funnel text { font-family: var(--mi-font); }
+.rings { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 14px; margin-bottom: 18px; }
+.rcard { display: flex; gap: 14px; align-items: center; background: var(--mi-surface); border: 1px solid var(--mi-line); border-radius: var(--mi-radius); padding: 16px; box-shadow: var(--mi-shadow); cursor: pointer; text-align: left; font: inherit; color: var(--mi-text); }
+.rcard:hover { border-color: var(--mi-accent); }
+.ring { width: 92px; height: 92px; flex: none; border-radius: 50%; border: 8px solid; display: grid; place-items: center; background: var(--mi-surface); }
+.ring b { font-size: 17px; letter-spacing: -.01em; }
+.rcard .rl { display: grid; gap: 5px; font-size: 13px; color: var(--mi-muted); }
+.rcard .rl strong { color: var(--mi-text); font-size: 14.5px; }
+.yoy-charts { display: grid; grid-template-columns: 1fr 1fr; gap: 0 18px; }
+.yoy-charts h3 { margin: 0 0 6px; font-size: 15.5px; }
+@media (max-width: 900px) { .yoy-charts { grid-template-columns: minmax(0, 1fr); } }
 .click-hint { font-size: 12.5px; color: var(--mi-muted); margin: 6px 0 0; }
 .dr-back { position: fixed; inset: 0; background: rgba(15, 23, 42, .35); z-index: 60; }
 .drawer { position: fixed; top: 0; right: 0; bottom: 0; width: min(980px, 100vw); background: var(--mi-surface); z-index: 61; box-shadow: var(--mi-shadow-lg); display: flex; flex-direction: column; padding: 22px 24px; }
@@ -201,7 +225,8 @@ const COLORS = ['var(--mi-accent)', 'var(--mi-accent-2)', '#7c5cc4', '#2f9e6b', 
 const RATE_COLOR = '#8a94a6';
 const LIST_KEYS = ['type', 'subtype', 'county', 'city', 'zip', 'mlsarea', 'sub', 'water', 'newcon', 'pool'];
 const RANGES = [['price', 'Price', 25000], ['sqft', 'Sq ft', 100], ['beds', 'Beds', 1], ['baths', 'Baths', 1], ['year', 'Year built', 1], ['acres', 'Acres', 0.1]];
-const VIEWS = { trend: 'Trend', dist: 'Price distribution', compare: 'Comparison' };
+const VIEWS = { trend: 'Trend', dist: 'Price distribution', compare: 'Comparison', yoy: 'Year vs year' };
+const WINDOWS = { ytd: 'Year to date', '12m': 'Last 12 months', '3m': 'Last 3 months', '1m': 'Last month' };
 const GRAINS = { month: 'Monthly', week: 'Weekly', quarter: 'Quarterly', ytd: 'YTD', year: 'Full year' };
 const DEFAULT_RANGE = { month: 24, quarter: 12, week: 26, ytd: 8, year: 8 };
 
@@ -214,6 +239,7 @@ const state = {
   from: qs.get('from') || '', to: qs.get('to') || '',
   breakout: qs.get('breakout') || 'none',
   rate: qs.get('rate') === '1',
+  window: WINDOWS[qs.get('window')] ? qs.get('window') : 'ytd',
   f: {}, r: {},
 };
 for (const k of LIST_KEYS) state.f[k] = qs.getAll(k).flatMap(v => k === 'sub' || k === 'mlsarea' ? [v] : v.split(',')).filter(Boolean);
@@ -226,6 +252,7 @@ function params(extra) {
   if (state.to) p.set('to', state.to);
   if (state.breakout !== 'none') p.set('breakout', state.breakout);
   if (state.rate) p.set('rate', '1');
+  if (state.view === 'yoy') p.set('window', state.window);
   for (const k of LIST_KEYS) for (const v of state.f[k]) p.append(k, v);
   for (const [k] of RANGES) { const [a, b] = state.r[k]; if (a !== '') p.set(k + '_min', a); if (b !== '') p.set(k + '_max', b); }
   for (const k in extra || {}) p.set(k, extra[k]);
@@ -382,6 +409,10 @@ function fillBreakout() {
 }
 function renderControls() {
   segGroup($('c-view'), VIEWS, 'view');
+  const yoy = state.view === 'yoy';
+  document.querySelectorAll('.not-yoy').forEach(e => { e.hidden = yoy; });
+  $('f-window').hidden = !yoy; $('yoy').hidden = !yoy;
+  segGroup($('c-window'), WINDOWS, 'window');
   segGroup($('c-grain'), GRAINS, 'grain');
   $('c-breakout').value = state.breakout;
   $('c-breakout').disabled = state.view === 'dist';
@@ -414,6 +445,19 @@ function changedSoon() { clearTimeout(soon); soon = setTimeout(changed, 450); }
 async function changed() {
   syncUrl();
   const id = ++reqId;
+  if (state.view === 'yoy') {
+    $('ex-title').textContent = 'Year vs year';
+    $('yoy').style.opacity = '.45';
+    const p = params(); ['metric', 'view', 'grain', 'from', 'to', 'breakout', 'rate'].forEach(k => p.delete(k));
+    try {
+      const d = await MI.api('yoy?' + p.toString());
+      if (id !== reqId) return;
+      lastYoy = d; drawYoy(d);
+      if (!window._yoyRo) { let wasV = $('funnel').clientWidth < 560; window._yoyRo = new ResizeObserver(() => { const v = $('funnel').clientWidth < 560; if (v !== wasV && lastYoy && state.view === 'yoy') { wasV = v; drawYoy(lastYoy); } }); window._yoyRo.observe($('funnel')); }
+    } catch (e) { if (id === reqId) $('yoy-sub').textContent = 'Could not load: ' + e.message; }
+    finally { if (id === reqId) $('yoy').style.opacity = ''; }
+    return;
+  }
   const m = METRICS[state.metric];
   $('ex-title').textContent = m.label;
   $('chart').style.opacity = '.45';
@@ -522,6 +566,158 @@ $('act-png').onclick = async () => {
 $('act-link').onclick = async () => { try { await navigator.clipboard.writeText(location.href); toast('Link copied'); } catch { toast('Copy the address bar to share'); } };
 $('act-print').onclick = () => window.print();
 
+/* ---------- year vs year ---------- */
+let lastYoy = null;
+const SVGNS = 'http://www.w3.org/2000/svg';
+const sv = (tag, attrs, text) => { const n = document.createElementNS(SVGNS, tag); for (const k in attrs) n.setAttribute(k, attrs[k]); if (text != null) n.textContent = text; return n; };
+const pctChange = (cur, prev) => cur == null || !prev ? null : (cur - prev) / Math.abs(prev);
+function deltaText(cur, prev, f) {
+  if (cur == null || prev == null) return null;
+  if (f === 'pct1') { const d = (cur - prev) * 100; return { up: d >= 0, text: Math.abs(d).toFixed(1) + ' pts vs last year' }; }
+  const c = pctChange(cur, prev); if (c == null) return null;
+  return { up: c >= 0, text: Math.abs(c * 100).toFixed(1) + '% vs last year' };
+}
+function toneOf(up, good) { return !good ? 'var(--mi-muted)' : (up === (good === 'up') ? 'var(--mi-good)' : 'var(--mi-bad)'); }
+const yoyPeriod = d => ({ periods: [{ a: d.cur.a, b: d.cur.b, label: d.cur.label }] });
+
+function drawYoy(d) {
+  $('ex-sub').textContent = titleFirst(d.summary) + ' · ' + d.cur.label + ' vs ' + d.prev.label;
+  $('yoy-h').textContent = d.windowLabel + ': ' + d.cur.label + ' vs ' + d.prev.label;
+  $('yoy-sub').textContent = 'Circles are sized by count. Rates between them compare counts in the same window (for example, contracts written ÷ new listings), not the same homes moving through.';
+  const v = d.values;
+  const cash = k => v.units_sold[k] != null && v.pct_cash[k] != null ? Math.round(v.units_sold[k] * v.pct_cash[k]) : null;
+  const steps = [
+    { label: 'New listings', metric: 'new_listings', cur: v.new_listings.cur, prev: v.new_listings.prev, color: '#0b63e5', good: null },
+    { label: 'Under contract', metric: 'new_contracts', cur: v.new_contracts.cur, prev: v.new_contracts.prev, color: '#1d7a6b', good: 'up', rate: 'Contract rate' },
+    { label: 'Sold', metric: 'units_sold', cur: v.units_sold.cur, prev: v.units_sold.prev, color: '#7a3fd1', good: 'up', rate: 'Close rate' },
+    { label: 'Cash sales', metric: 'units_sold', breakout: 'cash', group: 'cash', cur: cash('cur'), prev: cash('prev'), color: '#d9541e', good: null, rate: 'Cash share' },
+  ];
+  // funnel geometry: left to right like a funnel on wide screens, stacked on phones
+  const vertical = $('funnel').clientWidth < 560;
+  const max = Math.max(...steps.map(x => x.cur || 0), 1);
+  let W, H;
+  if (!vertical) {
+    W = 1000; H = 300; const cy = 128, GAP = 118;
+    steps.forEach(x => { x.r = 52 + 60 * Math.sqrt((x.cur || 0) / max); });
+    const fit = Math.min(1, (W - 24 - GAP * (steps.length - 1)) / steps.reduce((a, x) => a + 2 * x.r, 0));
+    steps.forEach(x => { x.r *= fit; });
+    const gap = (W - 24 - steps.reduce((a, x) => a + 2 * x.r, 0)) / (steps.length - 1);
+    let x0 = 12;
+    steps.forEach((x, i) => {
+      x.cx = x0 + x.r; x.cy = cy; x0 += 2 * x.r + gap;
+      x.dx = Math.min(Math.max(x.cx, 92), W - 92); x.dy = cy + x.r + 32; x.anchor = 'middle';
+      if (i) { const p = steps[i - 1]; x.rx = (p.cx + p.r + x.cx - x.r) / 2; x.ry = cy; }
+    });
+  } else {
+    W = 400; const cx = 118, GAP = 64;
+    steps.forEach(x => { x.r = 56 + 44 * Math.sqrt((x.cur || 0) / max); });
+    let y0 = 8;
+    steps.forEach((x, i) => {
+      if (i) { x.rx = cx; x.ry = y0 + GAP / 2 - 12; y0 += GAP; }
+      x.cx = cx; x.cy = y0 + x.r; y0 += 2 * x.r;
+      x.dx = cx + x.r + 18; x.dy = x.cy + 6; x.anchor = 'start';
+    });
+    H = y0 + 8;
+  }
+  const svg = sv('svg', { viewBox: '0 0 ' + W + ' ' + H, role: 'img', 'aria-label': 'Listings funnel, this year vs last year' });
+  const defs = sv('defs', {}), grad = sv('linearGradient', vertical ? { id: 'fg', x1: '0', x2: '0', y1: '0', y2: '1' } : { id: 'fg', x1: '0', x2: '1', y1: '0', y2: '0' });
+  grad.appendChild(sv('stop', { offset: '0', 'stop-color': '#0b63e5', 'stop-opacity': '.10' }));
+  grad.appendChild(sv('stop', { offset: '1', 'stop-color': '#d9541e', 'stop-opacity': '.10' }));
+  defs.appendChild(grad); svg.appendChild(defs);
+  const f = steps[0], l = steps[steps.length - 1];
+  svg.appendChild(sv('path', { d: vertical
+    ? 'M' + (f.cx - f.r) + ' ' + f.cy + ' L' + (l.cx - l.r) + ' ' + l.cy + ' L' + (l.cx + l.r) + ' ' + l.cy + ' L' + (f.cx + f.r) + ' ' + f.cy + ' Z'
+    : 'M' + f.cx + ' ' + (f.cy - f.r) + ' L' + l.cx + ' ' + (l.cy - l.r) + ' L' + l.cx + ' ' + (l.cy + l.r) + ' L' + f.cx + ' ' + (f.cy + f.r) + ' Z', fill: 'url(#fg)' }));
+  steps.forEach((x, i) => {
+    if (i > 0) {
+      const p = steps[i - 1];
+      const rate = i === 3 ? v.pct_cash.cur : p.cur ? x.cur / p.cur : null;
+      const rateTxt = rate == null ? '—' : (rate * 100).toFixed(1) + '%';
+      if (vertical) {
+        svg.appendChild(sv('text', { x: x.rx + 24, y: x.ry + 18, 'text-anchor': 'start', fill: 'var(--mi-muted)', 'font-size': 16 }, x.rate + ' '));
+        svg.appendChild(sv('text', { x: x.rx + 140, y: x.ry + 18, 'text-anchor': 'start', fill: 'var(--mi-text)', 'font-size': 17, 'font-weight': 700 }, rateTxt));
+        svg.appendChild(sv('path', { d: 'M' + x.rx + ' ' + (x.ry) + ' V' + (x.ry + 28) + ' m-5 -7 l5 7 l5 -7', fill: 'none', stroke: 'var(--mi-muted)', 'stroke-width': 1.5, opacity: '.6' }));
+      } else {
+        svg.appendChild(sv('path', { d: 'M' + (x.rx - 34) + ' ' + (x.ry - 30) + ' H' + (x.rx + 30) + ' m-7 -5 l7 5 l-7 5', fill: 'none', stroke: 'var(--mi-muted)', 'stroke-width': 1.5, opacity: '.6' }));
+        svg.appendChild(sv('text', { x: x.rx, y: x.ry - 2, 'text-anchor': 'middle', fill: 'var(--mi-muted)', 'font-size': 17 }, x.rate));
+        svg.appendChild(sv('text', { x: x.rx, y: x.ry + 23, 'text-anchor': 'middle', fill: 'var(--mi-text)', 'font-size': 20, 'font-weight': 700 }, rateTxt));
+      }
+    }
+    const cy = x.cy;
+    const g = sv('g', { class: 'fc', tabindex: '0', role: 'button', 'aria-label': x.label + ' ' + MI.fmt(x.cur, 'int') + ', see listings' });
+    const sw = Math.max(9, x.r * 0.12);
+    g.appendChild(sv('circle', { cx: x.cx, cy, r: x.r - sw / 2, fill: 'var(--mi-surface)', stroke: x.color, 'stroke-width': sw, class: 'ring' }));
+    const k = Math.max(0.78, x.r / 100);
+    g.appendChild(sv('text', { x: x.cx, y: cy - 18 * k, 'text-anchor': 'middle', fill: 'var(--mi-text)', 'font-size': 17 * k }, x.label));
+    g.appendChild(sv('text', { x: x.cx, y: cy + 16 * k, 'text-anchor': 'middle', fill: 'var(--mi-text)', 'font-size': 33 * k, 'font-weight': 800 }, MI.fmt(x.cur, 'int')));
+    g.appendChild(sv('text', { x: x.cx, y: cy + 40 * k, 'text-anchor': 'middle', fill: 'var(--mi-muted)', 'font-size': 13.5 * k }, 'Last year ' + MI.fmt(x.prev, 'int')));
+    const dt = deltaText(x.cur, x.prev, 'int');
+    if (dt) {
+      const t = sv('text', { x: x.dx, y: x.dy, 'text-anchor': x.anchor, 'font-size': vertical ? 15.5 : 17, fill: 'var(--mi-text)' });
+      t.appendChild(sv('tspan', { fill: toneOf(dt.up, x.good), 'font-weight': 700 }, (dt.up ? '↑ ' : '↓ ')));
+      if (vertical) { t.appendChild(sv('tspan', {}, dt.text.replace(' vs last year', ''))); t.appendChild(sv('tspan', { x: x.dx, dy: 19, fill: 'var(--mi-muted)' }, 'vs last year')); }
+      else t.appendChild(sv('tspan', {}, dt.text));
+      g.appendChild(t);
+    }
+    const open = () => openDrill(yoyPeriod(d), 0, { key: x.group || 'all', name: x.label, values: [x.cur] }, x.breakout || 'none', x.metric);
+    g.addEventListener('click', open);
+    g.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(); } });
+    svg.appendChild(g);
+  });
+  $('funnel').textContent = ''; $('funnel').appendChild(svg);
+
+  // rings
+  const rings = [
+    ['median_sold_price', '#0b63e5'], ['median_days_to_contract', '#1d7a6b'], ['avg_sale_to_orig', '#7a3fd1'], ['months_supply', '#d9541e'],
+  ];
+  const host = $('rings'); host.textContent = '';
+  for (const [k, color] of rings) {
+    const m = METRICS[k], cur = v[k].cur, prev = v[k].prev;
+    const b = MI.el('button', { type: 'button', class: 'rcard', 'aria-label': m.label + ', see listings' });
+    const ring = MI.el('div', { class: 'ring' }); ring.style.borderColor = color;
+    const short = cur == null ? '—' : k === 'median_days_to_contract' ? Math.round(cur) + 'd' : m.format === 'usd' ? (cur >= 1e6 ? '$' + (cur / 1e6).toFixed(2) + 'M' : '$' + Math.round(cur / 1000) + 'K') : MI.fmt(cur, m.format);
+    ring.appendChild(MI.el('b', {}, short));
+    const lab = MI.el('div', { class: 'rl' });
+    lab.appendChild(MI.el('strong', {}, m.label));
+    const dt = deltaText(cur, prev, m.format);
+    if (dt) { const pill = MI.el('span', { class: 'pill-d' }, (dt.up ? '↑ ' : '↓ ') + dt.text); pill.style.color = toneOf(dt.up, m.good); lab.appendChild(pill); }
+    lab.appendChild(MI.el('span', {}, 'Last year: ' + MI.fmt(prev, m.format)));
+    b.appendChild(ring); b.appendChild(lab);
+    b.onclick = () => openDrill(yoyPeriod(d), 0, { key: 'all', name: m.label, values: [cur] }, 'none', k);
+    host.appendChild(b);
+  }
+
+  // weekly and cumulative charts, this year solid vs last year dashed
+  const ch = $('yoy-charts'); ch.textContent = '';
+  const days = Math.round((Date.parse(d.cur.b) - Date.parse(d.cur.a)) / 864e5) + 1;
+  const weekDate = (start, i) => new Date(Date.parse(start + 'T00:00:00Z') + i * 7 * 864e5).toISOString().slice(0, 10);
+  const cum = a => { let t = 0; return a.map(x => (t += x)); };
+  for (const [k, name, color] of [['new_listings', 'new listings', '#0b63e5'], ['new_contracts', 'new contracts', '#1d7a6b'], ['units_sold', 'sales', '#7a3fd1']]) {
+    const w = d.weekly[k];
+    const full = days % 7 ? w.cur.length - 1 : w.cur.length;   // a short last week would look like a drop
+    for (const kind of ['weekly', 'cumulative']) {
+      const card = MI.el('section', { class: 'card' });
+      card.appendChild(MI.el('h3', {}, (kind === 'weekly' ? 'Weekly ' : 'Cumulative ') + name + ' vs last year'));
+      const box = MI.el('div'); card.appendChild(box);
+      const leg = MI.el('div', { class: 'legend' });
+      [[d.cur.label, false], [d.prev.label, true]].forEach(([l, dash]) => { const it = MI.el('span'); const sw = MI.el('i', dash ? { class: 'dash' } : {}); if (dash) sw.style.borderColor = color; else sw.style.background = color; it.appendChild(sw); it.appendChild(document.createTextNode(l)); leg.appendChild(it); });
+      card.appendChild(leg);
+      ch.appendChild(card);
+      const cur = kind === 'weekly' ? w.cur.slice(0, full) : cum(w.cur), prev = kind === 'weekly' ? w.prev.slice(0, full) : cum(w.prev);
+      const periods = cur.map((_, i) => weekDate(d.cur.a, i));
+      MI.lineChart(box, { periods, series: [{ name: d.cur.label, values: cur, color }, { name: d.prev.label, values: prev, color, dash: true, width: 2 }], format: 'int', height: 230, label: name, zeroBase: true,
+        onClick: (i, s) => {
+          const base = s === 0 ? d.cur : d.prev;
+          const a = kind === 'weekly' ? weekDate(base.a, i) : base.a;
+          let b = weekDate(base.a, i + 1); b = new Date(Date.parse(b + 'T00:00:00Z') - 864e5).toISOString().slice(0, 10);
+          if (b > base.b) b = base.b;
+          const label = (kind === 'weekly' ? 'Week of ' : 'Through ') + MI.monthLabel(kind === 'weekly' ? a : b) + (kind === 'weekly' ? '' : ' (from ' + MI.monthLabel(a) + ')');
+          openDrill({ periods: [{ a, b, label }] }, 0, { key: 'all', name: '', values: [(s === 0 ? cur : prev)[i]] }, 'none', k);
+        } });
+    }
+  }
+}
+
 /* ---------- listings behind a point ---------- */
 const DRILL_COLS = [
   ['ListingId', 'MLS #', null], ['StandardStatus', 'Status', null], ['PropertySubType', 'Style', null],
@@ -541,14 +737,15 @@ const dayDiff = (a, b) => a && b ? Math.round((Date.parse(b) - Date.parse(a)) / 
 const shortDate = d => d ? MI.monthLabel(d) : '—';
 function medianOf(xs) { const v = xs.filter(x => x != null).sort((a, b) => a - b); if (!v.length) return null; const m = v.length >> 1; return v.length % 2 ? v[m] : (v[m - 1] + v[m]) / 2; }
 
-async function openDrill(r, i, ser, breakoutKey) {
+async function openDrill(r, i, ser, breakoutKey, metricArg) {
+  const mk = metricArg || state.metric;
   const p = r.periods[i];
   const bo = breakoutKey || state.breakout;
-  const q = params({ metric: state.metric, a: p.a, b: p.b });
-  ['view', 'rate', 'from', 'to', 'grain', 'breakout'].forEach(k => q.delete(k));
+  const q = params({ metric: mk, a: p.a, b: p.b });
+  ['view', 'rate', 'from', 'to', 'grain', 'breakout', 'window'].forEach(k => q.delete(k));
   if (bo !== 'none') { q.set('breakout', bo); q.set('group', ser.key); }
   $('dr-title').textContent = 'Loading…'; $('dr-sub').textContent = ''; $('dr-stats').textContent = ''; $('dr-tbl').textContent = ''; $('dr-note').textContent = '';
-  $('dr-eyebrow').textContent = METRICS[state.metric].label + ' · ' + p.label;
+  $('dr-eyebrow').textContent = METRICS[mk].label + ' · ' + p.label;
   $('drawer').hidden = false; $('dr-back').hidden = false; document.body.style.overflow = 'hidden';
   $('dr-close').focus();
   try {
@@ -564,7 +761,7 @@ async function openDrill(r, i, ser, breakoutKey) {
     $('dr-sub').textContent = titleFirst(d.summary) + (bo !== 'none' ? ' · ' + ser.name : '') + ' · ' + p.label;
     const priceKey = d.kind === 'sold' ? 'ClosePrice' : d.kind === 'listed' || d.kind.startsWith('came') ? 'OriginalListPrice' : 'ListPrice';
     const stats = [
-      ['Value on chart', MI.fmt(ser.values[i], METRICS[state.metric].format)],
+      ['Value on chart', MI.fmt(ser.values[i], METRICS[mk].format)],
       ['Median price', MI.fmt(medianOf(d.listings.map(x => x[priceKey])), 'usd')],
       ['Median sq ft', MI.fmt(medianOf(d.listings.map(x => x.LivingArea)), 'int')],
     ];

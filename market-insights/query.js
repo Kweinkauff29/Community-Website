@@ -62,12 +62,18 @@ function periodSql(grain, col, cutoff) {
         case 'year': return { key: `substr(${col}, 1, 4)`, where: '' };
         case 'ytd': return { key: `substr(${col}, 1, 4)`, where: ` AND substr(${col}, 6, 5) <= '${cutoff}'` };
         case 'week': return { key: `date(${col}, '-' || ((CAST(strftime('%w', ${col}) AS INTEGER) + 6) % 7) || ' days')`, where: '' };
+        case 'custom': {  // `cutoff` is the period list: any non-overlapping [a, b] windows, ids sorted by date
+            const ps = cutoff;
+            return { key: `CASE ${ps.map(p => `WHEN ${col} BETWEEN '${p.a}' AND '${p.b}' THEN '${p.id}'`).join(' ')} END`,
+                where: ` AND (${ps.map(p => `${col} BETWEEN '${p.a}' AND '${p.b}'`).join(' OR ')})` };
+        }
     }
     throw new BadRequest('unknown period type');
 }
 
 /** For inventory: id of the first period whose end is on or after the date (YTD ends are year-cutoff). */
 function bucketSql(grain, expr, cutoff) {
+    if (grain === 'custom') return `CASE ${cutoff.map(p => `WHEN ${expr} <= '${p.b}' THEN '${p.id}'`).join(' ')} ELSE '9999' END`;
     if (grain !== 'ytd') return periodSql(grain, expr).key;
     return `CASE WHEN substr(${expr}, 6, 5) <= '${cutoff}' THEN substr(${expr}, 1, 4) ELSE CAST(CAST(substr(${expr}, 1, 4) AS INTEGER) + 1 AS TEXT) END`;
 }
@@ -444,9 +450,9 @@ export async function runQuery(db, q) {
     const breakout = BREAKOUTS[q.breakout || 'none'];
     if (!breakout) throw new BadRequest('unknown breakout');
     for (const k of q.metrics) if (!QUERY_METRICS[k]) throw new BadRequest(`unknown metric: ${k}`);
-    if (!q.metrics.length || q.metrics.length > 8) throw new BadRequest('ask for 1 to 8 metrics');
+    if (!q.metrics.length || q.metrics.length > (q.maxMetrics || 8)) throw new BadRequest('ask for 1 to 8 metrics');
     const periods = q.periods;
-    const ctx = { grain: q.grain, cutoff: periods.cutoff, filters: q.filters, breakout, periods,
+    const ctx = { grain: q.grain, cutoff: q.grain === 'custom' ? periods : periods.cutoff, filters: q.filters, breakout, periods,
         a: periods[0].a, b: periods[periods.length - 1].b, firstEnd: periods[0].b };
     const { all, fam, rate } = plan(q.metrics);
     if (q.groups && q.groups.length) ctx.groups = q.groups;
@@ -612,6 +618,73 @@ export async function getPointListings(db, params) {
     return { metric, family: fam, kind, a, b, total: cnt?.n ?? 0, limit: DRILL_LIMIT, summary: describeFilters(filters), listings: results || [] };
 }
 
+/* ---------------- year vs year ---------------- */
+
+export const YOY_WINDOWS = { ytd: 'Year to date', '12m': 'Last 12 months', '3m': 'Last 3 months', '1m': 'Last month' };
+export const YOY_METRICS = ['new_listings', 'new_contracts', 'units_sold', 'pct_cash', 'unsold', 'median_sold_price',
+    'median_days_to_contract', 'avg_sale_to_orig', 'months_supply', 'active_inventory'];
+
+const backYear = d => { const y = +d.slice(0, 4) - 1, md = d.slice(5); return `${y}-${md === '02-29' ? '02-28' : md}`; };
+const rangeLabel = (a, b) => {
+    const m = d => MONTH_NAMES[+d.slice(5, 7) - 1];
+    return a.slice(0, 7) === b.slice(0, 7) ? `${m(a)} ${a.slice(0, 4)}` : a.slice(0, 4) === b.slice(0, 4) ? `${m(a)}–${m(b)} ${b.slice(0, 4)}` : `${m(a)} ${a.slice(0, 4)}–${m(b)} ${b.slice(0, 4)}`;
+};
+
+/** This window and the same window a year earlier, ending with the last complete month. */
+export function yoyWindows(win, latest) {
+    if (!YOY_WINDOWS[win]) throw new BadRequest('unknown window');
+    const [y, m] = latest.split('-').map(Number);
+    const b = `${latest}-${pad(lastDay(y, m))}`;
+    const back = { ytd: null, '12m': 11, '3m': 2, '1m': 0 }[win];
+    const a = back == null ? `${y}-01-01` : (() => { const d = new Date(Date.UTC(y, m - 1 - back, 1)); return iso(d); })();
+    const cur = { id: '2', a, b, label: rangeLabel(a, b) };
+    const pa = backYear(a), pb = backYear(b) === `${y - 1}-02-28` && m === 2 ? `${y - 1}-02-${pad(lastDay(y - 1, 2))}` : backYear(b);
+    const prev = { id: '1', a: pa, b: pb, label: rangeLabel(pa, pb) };
+    return [prev, cur];
+}
+
+/** Counts by week of the window (week 0 = the window's first 7 days) for each window. */
+async function weeklyCounts(db, filters, windows, family) {
+    const F = FAMILY[family];
+    const f = filterSql(filters, F.price);
+    const d = F.date;
+    const w = `CASE ${windows.map(p => `WHEN ${d} BETWEEN '${p.a}' AND '${p.b}' THEN '${p.id}'`).join(' ')} END`;
+    const start = `CASE ${windows.map(p => `WHEN ${d} BETWEEN '${p.a}' AND '${p.b}' THEN '${p.a}'`).join(' ')} END`;
+    const { results } = await db.prepare(`SELECT ${w} AS w, CAST((julianday(${d}) - julianday(${start})) / 7 AS INTEGER) AS wk, COUNT(*) AS n
+        FROM listing WHERE Removed = 0 AND ${F.where} AND (${windows.map(p => `${d} BETWEEN '${p.a}' AND '${p.b}'`).join(' OR ')})${f.sql}
+        GROUP BY 1, 2`).bind(...f.binds).all();
+    const weeks = Math.ceil((Date.parse(windows[1].b) - Date.parse(windows[1].a) + 86400000) / (7 * 86400000));
+    const out = { '1': new Array(weeks).fill(0), '2': new Array(weeks).fill(0) };
+    for (const r of results || []) if (out[r.w] && r.wk < weeks) out[r.w][r.wk] += r.n;
+    return out;
+}
+
+/** Everything the year-vs-year page shows: headline metrics for both windows and weekly flows. */
+export async function getYoy(db, params, latest) {
+    const win = params.get('window') || 'ytd';
+    const windows = yoyWindows(win, latest);
+    const filters = parseFilters(params);
+    const periods = windows.slice();
+    const [main, ...weekly] = await Promise.all([
+        runQuery(db, { grain: 'custom', periods, filters, breakout: 'none', metrics: YOY_METRICS, maxMetrics: YOY_METRICS.length }),
+        ...['listed', 'contracts', 'closed'].map(fam => weeklyCounts(db, filters, windows, fam)),
+    ]);
+    const v = main.values.all || {};
+    const values = Object.fromEntries(YOY_METRICS.map(k => [k, { prev: v[k]?.[0] ?? null, cur: v[k]?.[1] ?? null }]));
+    // months of supply over a window = active at its end ÷ average monthly sales in it
+    const months = w => (+w.b.slice(0, 4) - +w.a.slice(0, 4)) * 12 + (+w.b.slice(5, 7) - +w.a.slice(5, 7)) + 1;
+    for (const [k, w] of [['prev', windows[0]], ['cur', windows[1]]]) {
+        const u = values.units_sold[k], act = values.active_inventory[k];
+        values.months_supply[k] = u ? act / (u / months(w)) : null;
+    }
+    const wk = (o) => ({ prev: o['1'], cur: o['2'] });
+    return {
+        window: win, windowLabel: YOY_WINDOWS[win], windows: YOY_WINDOWS,
+        prev: windows[0], cur: windows[1], summary: describeFilters(filters), values,
+        weekly: { new_listings: wk(weekly[0]), new_contracts: wk(weekly[1]), units_sold: wk(weekly[2]) },
+    };
+}
+
 /* ---------------- API ---------------- */
 
 /** Filter choices: cities, ZIPs and MLS areas with sales in the last two years (cleaned, no stray places). */
@@ -654,5 +727,6 @@ export async function handleExplore(db, url, latest) {
     if (path === 'lists') return getLists(db, latest);
     if (path === 'subdivisions') return searchSubdivisions(db, url.searchParams.get('q'));
     if (path === 'listings') return getPointListings(db, url.searchParams);
+    if (path === 'yoy') return getYoy(db, url.searchParams, latest);
     return null;
 }

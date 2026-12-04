@@ -12,7 +12,7 @@ import { readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { hasSqlite, freshDb } from './helpers/d1-sqlite.mjs';
 import { computePeriod, priceBand } from '../market-history/metrics.js';
-import { runQuery, buildPeriods, parseFilters, parseQuery, describeFilters, monthlyPI, piti, hai, handleExplore, getPointListings, HUD_MFI, QUERY_METRICS } from '../market-insights/query.js';
+import { runQuery, buildPeriods, parseFilters, parseQuery, describeFilters, monthlyPI, piti, hai, handleExplore, getPointListings, getYoy, yoyWindows, HUD_MFI, QUERY_METRICS } from '../market-insights/query.js';
 import { BadRequest } from '../market-insights/api.js';
 import { ALL_METRICS } from '../market-insights/metrics-meta.js';
 import { renderExplore } from '../market-insights/explore.js';
@@ -246,5 +246,33 @@ describe('listings behind a data point', { skip: !hasSqlite() && 'sqlite3 not in
         await assert.rejects(get("metric=units_sold&a=2025-05-01'&b=2025-05-31"), BadRequest);
         await assert.rejects(get('metric=nope&a=2025-05-01&b=2025-05-31'), BadRequest);
         await assert.rejects(get('metric=new_listings&a=2025-05-01&b=2025-05-31&breakout=cash&group=cash'), BadRequest);
+    });
+});
+
+describe('year vs year', { skip: !hasSqlite() && 'sqlite3 not installed' }, () => {
+    const rows = makeRows();
+    const db = freshDb(...MIGS);
+    load(db, rows);
+    test('windows', () => {
+        assert.deepEqual(yoyWindows('ytd', '2026-05').map(w => [w.a, w.b]), [['2025-01-01', '2025-05-31'], ['2026-01-01', '2026-05-31']]);
+        assert.deepEqual(yoyWindows('12m', '2026-05').map(w => [w.a, w.b]), [['2024-06-01', '2025-05-31'], ['2025-06-01', '2026-05-31']]);
+        assert.deepEqual(yoyWindows('1m', '2028-02').map(w => [w.a, w.b]), [['2027-02-01', '2027-02-28'], ['2028-02-01', '2028-02-29']]);
+        assert.throws(() => yoyWindows('5y', '2026-05'), BadRequest);
+    });
+    test('both windows match computePeriod; weekly counts add up', async () => {
+        for (const [win, qs, seg] of [['ytd', '', 'all|all|all'], ['3m', 'county=Collier&type=condo', 'county:Collier|condo|all']]) {
+            const d = await getYoy(db, new URLSearchParams(`window=${win}&${qs}`), '2025-11');
+            for (const [k, w] of [['prev', d.prev], ['cur', d.cur]]) {
+                const ref = computePeriod(rows, w.a, w.b).get(seg) || {};
+                for (const m of ['new_listings', 'new_contracts', 'units_sold', 'unsold', 'pct_cash', 'median_sold_price', 'median_days_to_contract', 'avg_sale_to_orig', 'active_inventory']) {
+                    assert.ok(close(d.values[m][k], ref[m] ?? (['new_listings', 'new_contracts', 'units_sold', 'unsold', 'active_inventory'].includes(m) ? 0 : null)), `${win} ${k} ${m}: ${d.values[m][k]} vs ${ref[m]}`);
+                }
+                const months = win === 'ytd' ? 11 : 3;
+                assert.ok(close(d.values.months_supply[k], ref.units_sold ? ref.active_inventory / (ref.units_sold / months) : null));
+                for (const [m, fam] of [['new_listings', 'new_listings'], ['new_contracts', 'new_contracts'], ['units_sold', 'units_sold']]) {
+                    assert.equal(d.weekly[m][k].reduce((a, b) => a + b, 0), ref[fam] ?? 0, `${win} ${k} weekly ${m}`);
+                }
+            }
+        }
     });
 });
