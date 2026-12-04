@@ -632,7 +632,7 @@ export function renderMemberUI() {
                     </div>
                 </div>
 
-<div id="tab-contacts" class="tab-pane" style="display:none"><div class="panel" id="idxContacts"></div></div>
+<div id="tab-contacts" class="tab-pane" style="display:none"><div class="panel" id="idxContacts" aria-live="polite"><p>Loading contacts…</p></div></div>
                 <!-- Embed Tab -->
                 <div id="tab-embed" class="tab-pane" style="display: none;">
                     <!-- Interactive Embed Generator -->
@@ -1226,7 +1226,8 @@ export function renderMemberUI() {
             if (tabId === 'listing-pages') {
                 window.loadListingPages();
             } else if (tabId === 'contacts') {
-                window.loadIdxContacts();
+                if (typeof window.loadIdxContacts === 'function') window.loadIdxContacts();
+                else document.getElementById('idxContacts').textContent = 'Contacts could not start. Reload to try again.';
             } else if (tabId === 'clients') {
                 loadClients(1);
             } else if (tabId === 'leads') {
