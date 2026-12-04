@@ -4053,11 +4053,12 @@
     }
 
     // Price Ladder Steps
-    const PRICE_STEPS = [
+    const STANDARD_PRICE_STEPS = [
       null, 25000, 50000, 75000, 100000, 150000, 200000, 250000, 300000, 350000, 400000, 450000, 500000,
       600000, 700000, 800000, 900000, 1000000, 1250000, 1500000, 1750000, 2000000, 2500000, 3000000,
       4000000, 5000000, 7500000, 10000000, 15000000, 20000000, null
     ];
+    let PRICE_STEPS = STANDARD_PRICE_STEPS;
     let priceMinIdx = 0;
     let priceMaxIdx = PRICE_STEPS.length - 1;
 
@@ -4153,8 +4154,8 @@
     const kFmt = (n) => { if (n >= 1e6) return '$' + (n / 1e6).toFixed(1) + 'M'; if (n >= 1e3) return '$' + (n / 1e3).toFixed(0) + 'k'; return '$' + n; };
     const formatPriceStep = (val) => {
       if (!val) return null;
-      if (val >= 1000000) return '$' + (val / 1000000).toFixed(val % 1000000 === 0 ? 0 : 1) + 'M';
-      if (val >= 1000) return '$' + (val / 1000).toFixed(0) + 'K';
+      if (val >= 1000000 && val % 10000 === 0) return '$' + (val / 1000000) + 'M';
+      if (val < 1000000 && val >= 1000 && val % 1000 === 0) return '$' + (val / 1000) + 'K';
       return '$' + val;
     };
 
@@ -4426,33 +4427,7 @@
         }
       }
 
-      if (urlMinPrice) {
-        let bestMin = 0;
-        let minDiff = Infinity;
-        for (let i = 0; i < PRICE_STEPS.length; i++) {
-          if (PRICE_STEPS[i] !== null) {
-            const diff = Math.abs(PRICE_STEPS[i] - urlMinPrice);
-            if (diff < minDiff) { minDiff = diff; bestMin = i; }
-          }
-        }
-        priceMinIdx = bestMin;
-        const minSlider = document.getElementById('priceRangeMin');
-        if (minSlider) minSlider.value = bestMin;
-      }
-
-      if (urlMaxPrice) {
-        let bestMax = PRICE_STEPS.length - 1;
-        let maxDiff = Infinity;
-        for (let i = 0; i < PRICE_STEPS.length; i++) {
-          if (PRICE_STEPS[i] !== null) {
-            const diff = Math.abs(PRICE_STEPS[i] - urlMaxPrice);
-            if (diff < maxDiff) { maxDiff = diff; bestMax = i; }
-          }
-        }
-        priceMaxIdx = bestMax;
-        const maxSlider = document.getElementById('priceRangeMax');
-        if (maxSlider) maxSlider.value = bestMax;
-      }
+      if (urlMinPrice || urlMaxPrice) setPriceBounds(urlMinPrice, urlMaxPrice);
 
       if (urlOpenHouses) {
         drawerState.openHouse = true;
@@ -5212,6 +5187,19 @@
     }
 
     // --- Price Slider ---
+    function setPriceBounds(minimum, maximum) {
+      const validPrice = value => Number.isFinite(value) && value > 0 && value <= 100000000;
+      const values = [minimum,maximum].filter(validPrice);
+      const steps = [...new Set([...STANDARD_PRICE_STEPS.filter(Boolean),...values])].sort((a,b) => a-b);
+      PRICE_STEPS = [null,...steps,null];
+      const low = document.getElementById('priceRangeMin');
+      const high = document.getElementById('priceRangeMax');
+      low.max = high.max = PRICE_STEPS.length - 1;
+      low.value = validPrice(minimum) ? PRICE_STEPS.indexOf(minimum) : 0;
+      high.value = validPrice(maximum) ? PRICE_STEPS.indexOf(maximum) : PRICE_STEPS.length - 1;
+      updatePriceSliderUI();
+    }
+
     function updatePriceSliderUI(e) {
       const minSlider = document.getElementById('priceRangeMin');
       const maxSlider = document.getElementById('priceRangeMax');
@@ -7915,18 +7903,7 @@
       }
 
       // 4. Price
-      let minIdx = 0, maxIdx = PRICE_STEPS.length - 1;
-      if (s.minPrice) {
-        const idx = PRICE_STEPS.indexOf(s.minPrice);
-        if (idx !== -1) minIdx = idx;
-      }
-      if (s.maxPrice) {
-        const idx = PRICE_STEPS.indexOf(s.maxPrice);
-        if (idx !== -1) maxIdx = idx;
-      }
-      document.getElementById('priceRangeMin').value = minIdx;
-      document.getElementById('priceRangeMax').value = maxIdx;
-      updatePriceSliderUI();
+      setPriceBounds(s.minPrice, s.maxPrice);
 
       // 5. Beds / Baths
       if (s.beds) {
