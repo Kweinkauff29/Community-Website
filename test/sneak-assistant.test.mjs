@@ -3,7 +3,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import { answerQuestion, listingIntent } from '../sneak-assistant/answers.js';
-import { allowedByRobots, crawlUrl, readRobots } from '../sneak-assistant/crawl.js';
+import { allowedByRobots, crawlUrl, discoverSites, readRobots } from '../sneak-assistant/crawl.js';
 import worker from '../sneak-assistant/worker.js';
 import { assistantManagement } from '../sneak-assistant/manage.js';
 import { sourceOrigin } from '../sneak-assistant/site.js';
@@ -114,5 +114,28 @@ test('the public chat and management enforce origin, tenant and member role chec
         const options = await (await assistantManagement(new Request(endpoint),env,'test-a',true)).json();
         assert.equal(options.sites.length,1);
         assert.match(options.sites[0].snippet,/data-site="test-a"/);
+    } finally { sql.close(); }
+});
+
+
+test('onboarding queues verified new sites once and waits when the domain is unverified', async () => {
+    const {sql,DB} = fixture();
+    try {
+        const makeSite = (id, joined, verified) => {
+            sql.prepare('INSERT INTO sneak_accounts(id,account_name) VALUES (?,?)').run(id,id);
+            sql.prepare("INSERT INTO sneak_account_entitlements(account_id,status) VALUES (?,'active')").run(id);
+            sql.prepare('INSERT INTO sneak_sites(id,account_id,site_key,site_name,created_at) VALUES (?,?,?,?,?)').run(id,id,id,id,joined);
+            sql.prepare('INSERT INTO sneak_domains(id,site_id,domain,verified) VALUES (?,?,?,?)').run(id,id,id+'.example.com',verified);
+        };
+        makeSite('new-buyer-site','2026-12-04T19:00:00Z',1);
+        makeSite('pending-site','2026-12-04T19:00:00Z',0);
+        makeSite('previous-site','2026-12-03T19:00:00Z',1);
+        await discoverSites(DB,'2026-12-04T18:48:00Z');
+        await discoverSites(DB,'2026-12-04T18:48:00Z');
+        const rows = sql.prepare("SELECT site_id,source_url FROM sneak_assistant_sites WHERE site_id NOT LIKE 'test-%'").all();
+        assert.deepEqual(rows.map(row => [row.site_id,row.source_url]), [['new-buyer-site','https://new-buyer-site.example.com']]);
+        sql.exec("UPDATE sneak_domains SET verified=1 WHERE site_id='pending-site'");
+        await discoverSites(DB,'2026-12-04T18:48:00Z');
+        assert.equal(sql.prepare("SELECT COUNT(*) AS count FROM sneak_assistant_sites WHERE site_id='pending-site'").get().count,1);
     } finally { sql.close(); }
 });
