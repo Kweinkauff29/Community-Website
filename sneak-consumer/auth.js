@@ -200,17 +200,18 @@ export async function requestConsumerMagicLink(db, { siteKey, email, returnUrl, 
     const emailHash = await sha256Hex(cleanEmail);
     const now = new Date().toISOString();
 
-    // 3. Rate limiting (5 requests/15 min for email, 20 requests/15 min for IP)
+    // D1 stores the timestamps as ISO strings, so compare against the same format.
+    const cutoff = new Date(Date.now() - 15 * 60 * 1000).toISOString();
     try {
         const ipAttempts = await db.prepare(`
             SELECT count(*) as count FROM sneak_consumer_login_attempts
-            WHERE identifier_hash = ? AND attempt_type = 'ip' AND created_at > datetime('now', '-15 minutes')
-        `).bind(ipHash).first();
+            WHERE identifier_hash = ? AND attempt_type = 'ip' AND created_at > ?
+        `).bind(ipHash, cutoff).first();
 
         const emailAttempts = await db.prepare(`
             SELECT count(*) as count FROM sneak_consumer_login_attempts
-            WHERE identifier_hash = ? AND attempt_type = 'email' AND created_at > datetime('now', '-15 minutes')
-        `).bind(emailHash).first();
+            WHERE identifier_hash = ? AND attempt_type = 'email' AND created_at > ?
+        `).bind(emailHash, cutoff).first();
 
         // Record attempts
         const ipAttemptId = `cla_ip_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
@@ -382,7 +383,8 @@ export async function exchangeAuthCodeForSession(db, { code, siteKey, sessionTok
         WHERE code_hash = ?
           AND used_at IS NULL
           AND expires_at > ?
-    `).bind(now, codeHash, now).run();
+          AND site_id IN (SELECT id FROM sneak_sites WHERE site_key = ? AND status = 'active')
+    `).bind(now, codeHash, now, siteKey).run();
 
     const changes = updateRes?.meta?.changes ?? updateRes?.changes ?? 0;
     if (changes !== 1) {

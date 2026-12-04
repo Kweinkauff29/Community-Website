@@ -36,13 +36,13 @@ export function renderConsumerMagicLinkTemplate({ verifyUrl, expiresMinutes = 15
                         <td style="padding: 28px 0 20px 0;">
                             <h2 style="font-size: 22px; font-weight: 600; color: #ffffff; margin: 0 0 12px 0;">Sign in to your Saved Homes</h2>
                             <p style="font-size: 15px; line-height: 1.5; color: #cbd5e1; margin: 0 0 24px 0;">
-                                Click the button below to sign in and access your saved properties across all your devices. This secure single-use sign-in link is valid for the next <strong>${expiresMinutes} minutes</strong>.
+                                Open the link below, then select Continue to property search to access your saved homes. This secure single-use sign-in link is valid for the next <strong>${expiresMinutes} minutes</strong>.
                             </p>
                             <table border="0" cellspacing="0" cellpadding="0" style="margin: 28px 0;">
                                 <tr>
                                     <td align="center" style="border-radius: 8px; background: linear-gradient(135deg, #0284c7, #0369a1);">
                                         <a href="${verifyUrl}" target="_blank" style="font-size: 15px; font-weight: 600; color: #ffffff; text-decoration: none; padding: 14px 28px; display: inline-block; border-radius: 8px;">
-                                            Sign In to View Saved Homes
+                                            Open Sign-In Page
                                         </a>
                                     </td>
                                 </tr>
@@ -87,6 +87,6 @@ export async function sendConsumerTransactionalEmail(env, { to, subject, html, t
 export async function sendConsumerMagicLinkEmail(env, { email, verifyUrl, expiresMinutes = 15, agentName, brokerage }) {
     const subject = 'Your property search sign-in link';
     const html = renderConsumerMagicLinkTemplate({ verifyUrl, expiresMinutes, agentName, brokerage });
-    const text = `Sign in to your property search saved homes: ${verifyUrl} (Valid for ${expiresMinutes} minutes). If you did not request this, please ignore.`;
+    const text = `Open this link and select Continue to property search:\n${verifyUrl}\nThe link expires in ${expiresMinutes} minutes. If you did not request this, please ignore.`;
     return sendConsumerTransactionalEmail(env, { to: email, subject, html, text });
 }

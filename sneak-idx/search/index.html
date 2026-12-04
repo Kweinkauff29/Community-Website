@@ -3736,7 +3736,7 @@
   <div class="consumer-modal-overlay" id="consumerAuthModal">
     <div class="consumer-modal-card">
       <button class="consumer-modal-close" id="consumerAuthClose">&times;</button>
-      <div class="consumer-modal-title" id="consumerAuthTitle"><i class="fas fa-heart" style="color:var(--hot, #ef4444);margin-right:6px"></i> Save your homes</div>
+      <div class="consumer-modal-title" id="consumerAuthTitle"><i class="fas fa-heart" style="color:var(--hot, #ef4444);margin-right:6px"></i> Sign in or create an account</div>
       <div class="consumer-modal-sub" id="consumerAuthSub">Sign in with your email to keep your saved favorites synced across all your devices. No password needed.</div>
       
       <form id="consumerAuthForm">
@@ -3750,7 +3750,7 @@
         </button>
       </form>
 
-      <div class="consumer-auth-status" id="consumerAuthStatus"></div>
+      <div class="consumer-auth-status" id="consumerAuthStatus" role="status" aria-live="polite"></div>
     </div>
   </div>
 
@@ -4066,7 +4066,19 @@
     const DETAIL_THUMBNAIL_WINDOW = 12;
     const detailHydration = window.CCORDetailHydration;
     const detailRequests = detailHydration.createRequestCoordinator();
-    let savedListings = JSON.parse(localStorage.getItem('savedListings_' + SITE_KEY) || localStorage.getItem('savedListings') || '[]');
+    const savedListingsStorageKey = 'savedListings_' + SITE_KEY;
+    function readGuestFavorites() {
+      try {
+        const favorites = JSON.parse(localStorage.getItem(savedListingsStorageKey) || (SITE_KEY === 'demo-ccor' ? localStorage.getItem('savedListings') : null) || '[]');
+        return Array.isArray(favorites) ? favorites.filter(item => typeof item?.key === 'string') : [];
+      } catch {
+        return [];
+      }
+    }
+    let savedListings = readGuestFavorites();
+    const pendingFavorites = new Set();
+    let clearingFavorites = false;
+    let favoritesLoading = false;
 
     // Map & Viewport Synchronization State (Phase 7.3B1)
     let searchAsIMove = true;
@@ -4462,7 +4474,7 @@
       await loadTenantConfig();
       updateLandingBanner(urlCustomHeading, drawerState.cities[0], urlMinPrice, urlMaxPrice, currentPropertyType, urlOpenHouses, filterFeatured);
       await initConsumerAuth(initialAuthCode);
-      if (urlParams.get('signin') === '1' && !consumerUser) openConsumerAuthModal();
+      if (!initialAuthCode && urlParams.get('signin') === '1' && !consumerUser) openConsumerAuthModal();
       await loadCompareState();
       await loadRecentlyViewed();
       triggerSearch(false);
@@ -5601,7 +5613,7 @@
           <div class="card-content">
             <div class="card-price-row">
               <span class="card-price">${escapeHtml(fmt.format(item.ListPrice || 0))}</span>
-              <button class="card-save-btn ${isSaved ? 'saved' : ''}" onclick="event.stopPropagation();toggleSave('${escapeHtml(item.ListingKey)}')" title="Save property" aria-label="Save property"><i class="${isSaved ? 'fas' : 'far'} fa-heart"></i></button>
+              <button class="card-save-btn ${isSaved ? 'saved' : ''}" onclick="event.stopPropagation();toggleSave('${escapeHtml(item.ListingKey)}')" title="${isSaved ? 'Unsave property' : 'Save property'}" aria-label="${isSaved ? 'Unsave property' : 'Save property'}" aria-pressed="${isSaved}"><i class="${isSaved ? 'fas' : 'far'} fa-heart"></i></button>
             </div>
             <div class="card-address" title="${addressLine}">${addressLine}</div>
             ${detailsHtml}
@@ -7191,13 +7203,7 @@
       document.getElementById('cartFab').onclick = () => {
         document.getElementById('cartPanel').classList.toggle('open');
       };
-      document.getElementById('cartClear').onclick = () => {
-        savedListings = [];
-        if (!consumerUser) {
-          localStorage.setItem('savedListings_' + SITE_KEY, JSON.stringify(savedListings));
-        }
-        updateCartUI();
-      };
+      document.getElementById('cartClear').onclick = clearFavorites;
 
       // Consumer Authentication & Account Modals (Phase 7.3C1A)
       // Consumer Authentication & Account Modals (Phase 7.3C1A)
@@ -7498,7 +7504,7 @@
               consumerSessionToken = data.consumerSession;
               consumerUser = data.user;
               localStorage.setItem('ccor_consumer_session_' + SITE_KEY, consumerSessionToken);
-              await mergeAndSyncFavorites();
+              await mergeAndSyncFavorites(readPortalGuestFavorites());
               await mergeAndSyncCompare();
               await fetchSavedSearches();
               await fetchSharedLists();
@@ -7537,7 +7543,7 @@
             updateConsumerNavUI();
             await resumePendingListAction();
             return;
-          } else {
+          } else if (res.status === 401 || res.status === 403) {
             consumerSessionToken = '';
             consumerUser = null;
             localStorage.removeItem('ccor_consumer_session_' + SITE_KEY);
@@ -7549,6 +7555,13 @@
 
       updateConsumerNavUI();
       updateCartUI();
+      if (authCode && !consumerUser) {
+        openConsumerAuthModal();
+        const status = document.getElementById('consumerAuthStatus');
+        status.className = 'consumer-auth-status error';
+        status.textContent = 'Your sign-in could not finish. Enter your email to request a new link.';
+        status.style.display = 'block';
+      }
     }
 
     function openConsumerAuthModal() {
@@ -7556,7 +7569,7 @@
       if (!sessionStorage.getItem('ccor_pending_list_action_' + SITE_KEY)) {
         const title = document.getElementById('consumerAuthTitle');
         const sub = document.getElementById('consumerAuthSub');
-        if (title) title.innerHTML = '<i class="fas fa-heart" style="color:var(--hot, #ef4444);margin-right:6px"></i> Save your homes';
+        if (title) title.innerHTML = '<i class="fas fa-heart" style="color:var(--hot, #ef4444);margin-right:6px"></i> Sign in or create an account';
         if (sub) sub.textContent = 'Sign in with your email to keep your saved favorites synced across all your devices. No password needed.';
       }
       const statusEl = document.getElementById('consumerAuthStatus');
@@ -7612,8 +7625,15 @@
         }
       } catch {}
 
-      if (!returnUrl.startsWith('https:') || new URL(returnUrl).origin === new URL(API_BASE).origin) {
-        returnUrl = new URL('/portal?site=' + encodeURIComponent(SITE_KEY), API_BASE).href;
+      const destination = new URL(returnUrl);
+      if (destination.protocol !== 'https:' || destination.origin === new URL(API_BASE).origin) {
+        const portal = new URL('/portal', API_BASE);
+        portal.searchParams.set('site', SITE_KEY);
+        if (currentDetail?.ListingKey) portal.searchParams.set('ccor_listing', currentDetail.ListingKey);
+        const snapshots = readGuestFavorites().filter(item => /^[a-zA-Z0-9_-]{1,50}$/.test(item.key))
+          .slice(0, 40).map(item => item.key + '.' + (Number.isSafeInteger(item.savedAt) ? item.savedAt : 0));
+        if (snapshots.length) portal.hash = new URLSearchParams({ saved: snapshots.join(',') }).toString();
+        returnUrl = portal.href;
       }
       try {
         const res = await fetch(`${CONSUMER_API_BASE}/api/consumer/auth/magic-link`, {
@@ -7629,7 +7649,7 @@
 
         if (!res.ok) throw new Error('Email delivery unavailable');
         statusEl.className = 'consumer-auth-status success';
-        statusEl.textContent = 'If an account exists or is eligible, a secure sign-in link has been sent to your email. Please check your inbox.';
+        statusEl.textContent = 'Check your inbox for the newest link, then select Continue to property search. First-time visitors create an account with the same steps.';
         statusEl.style.display = 'block';
         document.getElementById('consumerAuthForm').reset();
       } catch (err) {
@@ -7663,7 +7683,7 @@
       sessionStorage.removeItem('ccor_pending_saved_search_' + SITE_KEY);
       sessionStorage.removeItem('ccor_pending_list_action_' + SITE_KEY);
       closeConsumerAccountModal();
-      savedListings = JSON.parse(localStorage.getItem('savedListings_' + SITE_KEY) || '[]');
+      savedListings = readGuestFavorites();
       updateConsumerNavUI();
       updateCartUI();
       await loadCompareState();
@@ -7744,48 +7764,77 @@
       }
     }
 
+    function refreshFavoritesUI() {
+      updateCartUI();
+      renderListings(allListings);
+    }
+
     async function fetchServerFavorites() {
-      if (!consumerSessionToken) return;
+      const token = consumerSessionToken;
+      if (!token) return;
+      favoritesLoading = true;
       try {
         const res = await fetch(`${CONSUMER_API_BASE}/api/consumer/favorites?site=${encodeURIComponent(SITE_KEY)}`, {
-          headers: { 'Authorization': 'Bearer ' + consumerSessionToken }
+          headers: { Authorization: 'Bearer ' + token }
         });
-        if (res.ok) {
-          const data = await res.json();
-          if (Array.isArray(data.favorites)) {
-            savedListings = data.favorites.map(f => {
-              if (f.listing) {
-                return {
-                  key: f.listing.ListingKey,
-                  price: f.listing.ListPrice,
-                  address: f.listing.UnparsedAddress,
-                  photo: f.listing.PrimaryPhoto
-                };
-              }
-              return { key: f.listingKey, price: 0, address: 'Unavailable', photo: '' };
-            });
-            updateCartUI();
-            renderListings(allListings);
-          }
-        }
+        if (!res.ok) throw new Error('Favorites unavailable');
+        const data = await res.json();
+        if (token !== consumerSessionToken) return;
+        savedListings = data.favorites.map(f => ({
+          key: f.listingKey,
+          price: f.listing?.ListPrice ?? 0,
+          address: f.listing?.UnparsedAddress || 'Unavailable',
+          photo: f.listing?.PrimaryPhoto || ''
+        }));
+        refreshFavoritesUI();
       } catch (err) {
         console.warn('Fetch server favorites error:', err);
+      } finally {
+        favoritesLoading = false;
       }
     }
 
-    async function mergeAndSyncFavorites() {
-      if (!consumerSessionToken) return;
-      const localKeys = savedListings.map(s => s.key).filter(Boolean);
-      if (localKeys.length > 0) {
+    function readPortalGuestFavorites() {
+      try {
+        if (window.parent === window || window.parent.location.pathname !== '/portal') return [];
+        const portal = new URL(window.parent.location.href);
+        const snapshots = (new URLSearchParams(portal.hash.slice(1)).get('saved') || '').split(',')
+          .filter(item => /^[a-zA-Z0-9_-]{1,50}\.\d{1,16}$/.test(item)).slice(0, 40);
+        if (snapshots.length) {
+          portal.hash = '';
+          window.parent.history.replaceState(null, '', portal.href);
+        }
+        return snapshots;
+      } catch {
+        return [];
+      }
+    }
+
+    async function mergeAndSyncFavorites(portalSnapshots = []) {
+      const localKeys = readGuestFavorites().map(item => item.key);
+      // The portal and an embedded search can have separate browser storage.
+      // A guest save imported earlier must not reappear after the buyer removes it.
+      const receiptKey = 'ccor_guest_imports_' + SITE_KEY + '_' + consumerUser.id;
+      let receipts = [];
+      try { receipts = JSON.parse(localStorage.getItem(receiptKey) || '[]'); } catch {}
+      if (!Array.isArray(receipts)) receipts = [];
+      const newSnapshots = portalSnapshots.filter(item => !receipts.includes(item));
+      const listingKeys = [...new Set([...localKeys, ...newSnapshots.map(item => item.split('.')[0])])];
+      if (listingKeys.length > 0) {
         try {
-          await fetch(`${CONSUMER_API_BASE}/api/consumer/favorites/merge`, {
+          const res = await fetch(`${CONSUMER_API_BASE}/api/consumer/favorites/merge`, {
             method: 'POST',
             headers: {
-              'Authorization': 'Bearer ' + consumerSessionToken,
+              Authorization: 'Bearer ' + consumerSessionToken,
               'Content-Type': 'application/json'
             },
-            body: JSON.stringify({ site: SITE_KEY, listingKeys: localKeys })
+            body: JSON.stringify({ site: SITE_KEY, listingKeys })
           });
+          if (res.ok) {
+            localStorage.removeItem(savedListingsStorageKey);
+            if (SITE_KEY === 'demo-ccor') localStorage.removeItem('savedListings');
+            if (newSnapshots.length) localStorage.setItem(receiptKey, JSON.stringify([...receipts, ...newSnapshots].slice(-200)));
+          } else console.warn('Saved homes could not be imported');
         } catch (err) {
           console.warn('Merge favorites error:', err);
         }
@@ -8272,61 +8321,69 @@
       }
     };
 
-    window.toggleSave = async function(key) {
-      const isSaved = savedListings.some(s => s.key === key);
-      const item = allListings.find(l => l.ListingKey === key);
-
-      // Optimistic UI update
-      if (isSaved) {
-        savedListings = savedListings.filter(s => s.key !== key);
-      } else if (item) {
-        savedListings.push({
-          key: item.ListingKey,
-          price: item.ListPrice,
-          address: item.UnparsedAddress,
-          photo: item.PrimaryPhoto
-        });
-      }
-
-      updateCartUI();
-      renderListings(allListings);
-
-      if (consumerUser && consumerSessionToken) {
+    async function clearFavorites() {
+      if (favoritesLoading || clearingFavorites || pendingFavorites.size) return;
+      const token = consumerUser && consumerSessionToken;
+      if (token) {
+        clearingFavorites = true;
         try {
-          if (isSaved) {
-            const res = await fetch(`${CONSUMER_API_BASE}/api/consumer/favorites/${encodeURIComponent(key)}?site=${encodeURIComponent(SITE_KEY)}`, {
-              method: 'DELETE',
-              headers: { 'Authorization': 'Bearer ' + consumerSessionToken }
-            });
-            if (!res.ok) {
-              console.warn('Failed to delete favorite on server');
-            }
-          } else {
-            const res = await fetch(`${CONSUMER_API_BASE}/api/consumer/favorites`, {
-              method: 'POST',
-              headers: {
-                'Authorization': 'Bearer ' + consumerSessionToken,
-                'Content-Type': 'application/json'
-              },
-              body: JSON.stringify({ site: SITE_KEY, listingKey: key })
-            });
-            if (!res.ok) {
-              const data = await res.json().catch(() => ({}));
-              if (data.error === 'FavoriteLimitExceeded') {
-                alert('Maximum 200 saved properties limit reached.');
-              }
-              // Rollback
-              savedListings = savedListings.filter(s => s.key !== key);
-              updateCartUI();
-              renderListings(allListings);
-            }
+          const res = await fetch(`${CONSUMER_API_BASE}/api/consumer/favorites?site=${encodeURIComponent(SITE_KEY)}`, {
+            method: 'DELETE',
+            headers: { Authorization: 'Bearer ' + token }
+          });
+          if (!res.ok) throw new Error('Could not clear saved homes');
+        } catch {
+          alert('Unable to clear your saved homes. Please try again.');
+          return;
+        } finally {
+          clearingFavorites = false;
+        }
+        if (token !== consumerSessionToken) return;
+      }
+      savedListings = [];
+      if (!token) localStorage.setItem(savedListingsStorageKey, JSON.stringify(savedListings));
+      refreshFavoritesUI();
+    }
+
+    window.toggleSave = async function(key) {
+      if (favoritesLoading || clearingFavorites || pendingFavorites.has(key)) return;
+      const isSaved = savedListings.some(item => item.key === key);
+      const item = allListings.find(listing => listing.ListingKey === key) ||
+        (currentDetail?.ListingKey === key ? currentDetail : null);
+      if (!isSaved && !item) return;
+
+      const token = consumerUser && consumerSessionToken;
+      if (token) {
+        pendingFavorites.add(key);
+        try {
+          const url = isSaved
+            ? `/api/consumer/favorites/${encodeURIComponent(key)}?site=${encodeURIComponent(SITE_KEY)}`
+            : '/api/consumer/favorites';
+          const res = await fetch(CONSUMER_API_BASE + url, {
+            method: isSaved ? 'DELETE' : 'POST',
+            headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
+            body: isSaved ? undefined : JSON.stringify({ site: SITE_KEY, listingKey: key })
+          });
+          if (!res.ok) {
+            const data = await res.json().catch(() => ({}));
+            throw new Error(data.error === 'FavoriteLimitExceeded'
+              ? 'You can save up to 200 homes.'
+              : 'Unable to update your saved homes. Please try again.');
           }
         } catch (err) {
-          console.warn('Favorite sync error:', err);
+          if (token === consumerSessionToken) alert(err?.message === 'You can save up to 200 homes.'
+            ? err.message : 'Unable to update your saved homes. Please try again.');
+          return;
+        } finally {
+          pendingFavorites.delete(key);
         }
-      } else {
-        localStorage.setItem('savedListings_' + SITE_KEY, JSON.stringify(savedListings));
+        if (token !== consumerSessionToken) return;
       }
+
+      if (isSaved) savedListings = savedListings.filter(entry => entry.key !== key);
+      else savedListings.push({ key, price: item.ListPrice, address: item.UnparsedAddress, photo: item.PrimaryPhoto, savedAt: Date.now() });
+      if (!token) localStorage.setItem(savedListingsStorageKey, JSON.stringify(savedListings));
+      refreshFavoritesUI();
     };
 
     function updateCartUI() {

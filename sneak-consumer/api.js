@@ -1,4 +1,5 @@
 import { notifyOwner } from '../sneak-shared/notify-owner.js';
+import { renderConsumerSignIn } from './sign-in.js';
 /**
  * sneak-consumer/api.js
  * 
@@ -757,40 +758,46 @@ export async function handleRequestMagicLink(req, env, origin) {
 }
 
 /**
- * GET /api/consumer/auth/verify?token=...
- * Consumes magic link and redirects to validated member site with ?auth_code=...
+ * Previewing an email link must not consume it. Only the same-origin form can
+ * complete sign-in and issue a short-lived handoff to the property search.
  */
 export async function handleVerifyMagicLink(req, url, env, ctx) {
-    const token = url.searchParams.get('token');
-    if (!token) {
-        return new Response('Invalid or missing authentication token.', { status: 400 });
+    if (req.method === 'GET' || req.method === 'HEAD') {
+        const page = renderConsumerSignIn(url.searchParams.get('token'));
+        return req.method === 'HEAD' ? new Response(null, { status: page.status, headers: page.headers }) : page;
     }
 
+    if (req.headers.get('Origin') !== url.origin) {
+        return renderConsumerSignIn(null, { failed: true });
+    }
+
+    let token;
+    try {
+        token = (await req.formData()).get('token');
+    } catch {
+        return renderConsumerSignIn(null, { failed: true });
+    }
+    if (typeof token !== 'string' || !/^[a-f0-9]{64}$/.test(token)) return renderConsumerSignIn(null);
     const result = await verifyAndConsumeConsumerMagicLink(env.DB, token);
     if (!result) {
-        return new Response(`
-<!DOCTYPE html>
-<html>
-<head><meta charset="utf-8"><title>Link Expired</title><meta name="viewport" content="width=device-width, initial-scale=1"></head>
-<body style="background:#0b1329;color:#f8fafc;font-family:sans-serif;display:flex;align-items:center;justify-content:center;height:100vh;margin:0;">
-<div style="background:#111e38;padding:32px;border-radius:12px;border:1px solid rgba(255,255,255,0.1);max-width:400px;text-align:center;">
-<h2 style="color:#f87171;margin-top:0;">Sign-In Link Expired</h2>
-<p style="color:#94a3b8;font-size:14px;line-height:1.5;">This sign-in link is invalid or has already been used. Please return to the property search and request a new link.</p>
-</div>
-</body>
-</html>
-        `, {
-            status: 401,
-            headers: { 'Content-Type': 'text/html; charset=utf-8' }
-        });
+        const link = await env.DB.prepare(`
+            SELECT s.site_key FROM sneak_consumer_magic_links l
+            JOIN sneak_sites s ON s.id = l.site_id
+            WHERE l.token_hash = ? AND s.status = 'active'
+        `).bind(await sha256Hex(token)).first();
+        const retryUrl = link?.site_key && env.SNEAK_SERVING_URL
+            ? new URL(`/portal?site=${encodeURIComponent(link.site_key)}&signin=1`, env.SNEAK_SERVING_URL).href
+            : '';
+        return renderConsumerSignIn(null, { failed: true, retryUrl });
     }
 
-    await notifyOwner(env,ctx,'signup_'+result.userId);
-    // Build return redirect URL with short-lived auth exchange code
+    await notifyOwner(env, ctx, 'signup_' + result.userId);
     const returnUrl = new URL(result.returnUrl);
     returnUrl.searchParams.set('auth_code', result.exchangeCode);
-
-    return Response.redirect(returnUrl.toString(), 302);
+    return new Response(null, {
+        status: 303,
+        headers: { Location: returnUrl.href, 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' },
+    });
 }
 
 /**
@@ -1231,6 +1238,17 @@ export async function handleRemoveFavorite(req, listingKey, url, env, origin) {
         listingKey,
         count: updatedCount?.count || 0
     }, 200, origin);
+}
+
+export async function handleClearFavorites(req, url, env, origin) {
+    const siteKey = url.searchParams.get('site');
+    const session = await verifyConsumerSession(env.DB, extractBearerToken(req), siteKey);
+    if (!session || session.error) return sessionErrorResponse(session, origin);
+
+    await env.DB.prepare(`
+        DELETE FROM sneak_consumer_favorites WHERE user_id = ? AND site_id = ?
+    `).bind(session.userId, session.siteId).run();
+    return jsonResponse({ success: true, count: 0 }, 200, origin);
 }
 
 /**

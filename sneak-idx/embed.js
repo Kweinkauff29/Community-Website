@@ -232,7 +232,7 @@
         let deepListSlug = null;
         try {
             const currentUrl = new URL(window.location.href);
-            if (currentUrl.searchParams.has('auth_code')) {
+            if (widgetPath.startsWith(widgetRoot) && currentUrl.searchParams.has('auth_code')) {
                 parentAuthCode = currentUrl.searchParams.get('auth_code');
                 currentUrl.searchParams.delete('auth_code');
                 window.history.replaceState({}, document.title, currentUrl.pathname + (currentUrl.search ? currentUrl.search : '') + currentUrl.hash);

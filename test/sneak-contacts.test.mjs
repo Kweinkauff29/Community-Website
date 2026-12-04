@@ -116,20 +116,71 @@ test('Mailjet validation mode never reports a delivered email',async t=>{
  assert.equal(payload.SandboxMode,true);assert.equal(result.validated,true);assert.equal(result.success,false);assert.equal(result.status,'validated');
 });
 
-test('passwordless signup, one-use exchange and notification work together on the real schema',async()=>{
- const auth=await import('../sneak-consumer/auth.js');const {sql,db}=fixture();let email;
- try{
- const authEnv={SNEAK_ENV:'production',SNEAK_SERVING_URL:'https://idx.example',CONSUMER_WORKER_URL:'https://consumer.example',SNEAK_MAILER_SECRET:'test',MAILER:{fetch:async(url,opts)=>{email=JSON.parse(opts.body);return Response.json({success:true,providerMessageId:'123'});}}};
- const result=await auth.requestConsumerMagicLink(db,{siteKey:'a',email:'newbuyer@example.com',returnUrl:'https://idx.example/portal?site=a',ipHash:'test-ip',env:authEnv});
- assert.equal(result.success,true);assert.equal(sql.prepare("SELECT count(*) n FROM sneak_contacts").get().n,0);
- const verifyUrl=email.text.match(/https:\/\/consumer\.example\/\S+/)[0];const rawToken=new URL(verifyUrl).searchParams.get('token');
- const verified=await auth.verifyAndConsumeConsumerMagicLink(db,rawToken);assert.equal(verified.siteKey,'a');assert.equal(await auth.verifyAndConsumeConsumerMagicLink(db,rawToken),null);
- const session=await auth.exchangeAuthCodeForSession(db,{code:verified.exchangeCode,siteKey:'a'});assert.ok(session.consumerSession);
- assert.equal(await auth.exchangeAuthCodeForSession(db,{code:verified.exchangeCode,siteKey:'a'}),null);
- assert.equal((await auth.verifyConsumerSession(db,session.consumerSession,'a')).email,'newbuyer@example.com');
- assert.equal(sql.prepare("SELECT count(*) n FROM sneak_owner_notifications WHERE kind='signup'").get().n,1);
- assert.equal(sql.prepare('SELECT count(*) n FROM sneak_contacts').get().n,1);
- }finally{sql.close();}
+test('email confirmation, returning sign-in and saved homes work on the real schema', async () => {
+ const { default: worker } = await import('../sneak-consumer/worker.js');
+ const { sql, db } = fixture();
+ const emails = [];
+ const origin = 'https://consumer.example';
+ const authEnv = {
+  DB: db, SNEAK_ENV: 'production', CONSUMER_AUTH_ENABLED: 'true',
+  SNEAK_SERVING_URL: 'https://idx.example', CONSUMER_WORKER_URL: origin,
+  SNEAK_MAILER_SECRET: 'test',
+  MAILER: { fetch: async (_url, opts) => {
+   emails.push(JSON.parse(opts.body));
+   return Response.json({ success: true, providerMessageId: '123' });
+  } },
+ };
+ const request = (path, options) => worker.fetch(new Request(new URL(path, origin), options), authEnv);
+ const authenticated = (token, method = 'GET', body) => ({
+  method, headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
+  body: body ? JSON.stringify(body) : undefined,
+ });
+ async function signIn() {
+  const mail = await request('/api/consumer/auth/magic-link', {
+   method: 'POST', headers: { 'Content-Type': 'application/json' },
+   body: JSON.stringify({ site: 'a', email: 'newbuyer@example.com', returnUrl: 'https://idx.example/portal?site=a' }),
+  });
+  assert.equal(mail.status, 200);
+  assert.equal((await mail.json()).success, true);
+  const url = new URL(emails.at(-1).text.match(/https:\/\/consumer\.example\/\S+/)[0]);
+  const token = url.searchParams.get('token');
+  const preview = await request(url);
+  assert.equal(preview.status, 200);
+  assert.match(await preview.text(), /Continue to property search/);
+  assert.equal(sql.prepare('SELECT used_at FROM sneak_consumer_magic_links ORDER BY created_at DESC LIMIT 1').get().used_at, null);
+  const confirm = () => request(url.pathname, { method: 'POST', headers: { Origin: origin }, body: new URLSearchParams({ token }) });
+  const redirect = await confirm();
+  assert.equal(redirect.status, 303);
+  assert.equal((await confirm()).status, 401);
+  const destination = new URL(redirect.headers.get('Location'));
+  assert.equal(destination.origin, 'https://idx.example');
+  assert.equal(destination.searchParams.get('site'), 'a');
+  const code = destination.searchParams.get('auth_code');
+  const exchange = () => request('/api/consumer/auth/exchange', {
+   method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code, site: 'a' }),
+  });
+  const signedIn = await exchange();
+  assert.equal(signedIn.status, 200);
+  assert.equal((await exchange()).status, 401);
+  return signedIn.json();
+ }
+ try {
+  sql.prepare("INSERT INTO sneak_listings (ListingKey, InternetEntireListingDisplayYN, StandardStatus) VALUES ('qa-house', 1, 'Active')").run();
+  const initial = await signIn();
+  assert.equal(initial.user.email, 'newbuyer@example.com');
+  assert.equal((await request('/api/consumer/favorites', authenticated(initial.consumerSession, 'POST', { site: 'a', listingKey: 'qa-house' }))).status, 200);
+  assert.equal((await request('/api/consumer/auth/logout', authenticated(initial.consumerSession, 'POST'))).status, 200);
+  assert.equal((await request('/api/consumer/auth/me?site=a', authenticated(initial.consumerSession))).status, 401);
+  const returning = await signIn();
+  assert.equal(returning.user.id, initial.user.id);
+  assert.notEqual(returning.consumerSession, initial.consumerSession);
+  const list = () => request('/api/consumer/favorites?site=a', authenticated(returning.consumerSession));
+  assert.equal((await (await list()).json()).favorites[0].listingKey, 'qa-house');
+  assert.equal((await request('/api/consumer/favorites?site=a', authenticated(returning.consumerSession, 'DELETE'))).status, 200);
+  assert.deepEqual((await (await list()).json()).favorites, []);
+  assert.equal(sql.prepare("SELECT count(*) n FROM sneak_owner_notifications WHERE kind='signup'").get().n, 1);
+  assert.equal(sql.prepare('SELECT count(*) n FROM sneak_contacts').get().n, 1);
+ } finally { sql.close(); }
 });
 
 test('consumer health recognizes the configured mailer service without exposing secrets',async()=>{

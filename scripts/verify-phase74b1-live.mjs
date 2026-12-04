@@ -68,7 +68,9 @@ check(reconciliation.response.status === 401, 'Unauthenticated reconciliation AP
 const memberToken = await request(`${MEMBER}/api/member/auth/verify`, { method: 'POST', headers: { Origin: MEMBER, 'Content-Type': 'application/json', Accept: 'application/json' }, body: JSON.stringify({ token: 'x'.repeat(40) }) });
 check(memberToken.response.status === 401, 'Member invalid/replayed/expired-token boundary', String(memberToken.response.status));
 
-const consumerToken = await request(`${CONSUMER}/api/consumer/auth/verify?token=${'x'.repeat(40)}`);
+const consumerToken = await request(`${CONSUMER}/api/consumer/auth/verify`, {
+    method: 'POST', headers: { Origin: CONSUMER }, body: new URLSearchParams({ token: 'f'.repeat(64) })
+});
 check(consumerToken.response.status === 401, 'Consumer invalid/replayed/expired-token boundary', String(consumerToken.response.status));
 
 const serving = await request(`${SERVING}/idx/v1/health`, { headers: { Accept: 'application/json' } });

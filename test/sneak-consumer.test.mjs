@@ -264,7 +264,7 @@ function createMockConsumerDB() {
 
                     // Rate limiting
                     if (nq.includes('FROM sneak_consumer_login_attempts')) {
-                        const count = tables.sneak_consumer_login_attempts.filter(a => a.identifier_hash === boundArgs[0]).length;
+                        const count = tables.sneak_consumer_login_attempts.filter(a => a.identifier_hash === boundArgs[0] && a.created_at > boundArgs[1]).length;
                         return { results: [{ count }] };
                     }
 
@@ -274,7 +274,7 @@ function createMockConsumerDB() {
                         return { results: [{ count }] };
                     }
                     if (nq.includes('FROM sneak_consumer_favorites WHERE user_id = ? AND site_id = ? AND listing_key = ?')) {
-                        const fav = tables.sneak_consumer_favorites.find(f => f.user_id === boundArgs[0] && f.site_id === boundArgs[1] && f.listing_key === boundArgs[2]);
+                        const fav = tables.sneak_consumer_favorites.find(f => f.user_id === boundArgs[0] && f.site_id === boundArgs[1] && (boundArgs.length === 2 || f.listing_key === boundArgs[2]));
                         return { results: fav ? [fav] : [] };
                     }
                     if (nq.includes('FROM sneak_consumer_favorites WHERE user_id = ? AND site_id = ?') && nq.includes('ORDER BY')) {
@@ -387,7 +387,7 @@ function createMockConsumerDB() {
                             return { meta: { changes }, changes, success: true };
                         }
                         const tokenHash = boundArgs[1];
-                        const l = tables.sneak_consumer_magic_links.find(x => x.token_hash === tokenHash && !x.used_at);
+                        const l = tables.sneak_consumer_magic_links.find(x => x.token_hash === tokenHash && !x.used_at && x.expires_at > boundArgs[2]);
                         if (l) {
                             l.used_at = boundArgs[0];
                             return { meta: { changes: 1 }, changes: 1, success: true };
@@ -410,7 +410,7 @@ function createMockConsumerDB() {
                     // UPDATE sneak_consumer_auth_exchanges (used_at)
                     if (nq.includes('UPDATE sneak_consumer_auth_exchanges')) {
                         const codeHash = boundArgs[1];
-                        const e = tables.sneak_consumer_auth_exchanges.find(x => x.code_hash === codeHash && !x.used_at);
+                        const e = tables.sneak_consumer_auth_exchanges.find(x => x.code_hash === codeHash && !x.used_at && x.expires_at > boundArgs[2] && tables.sneak_sites.some(site => site.id === x.site_id && site.site_key === boundArgs[3] && site.status === 'active'));
                         if (e) {
                             e.used_at = boundArgs[0];
                             return { meta: { changes: 1 }, changes: 1, success: true };
@@ -462,9 +462,9 @@ function createMockConsumerDB() {
                         return { meta: { changes: 1 }, success: true };
                     }
                     // DELETE FROM sneak_consumer_favorites
-                    if (nq.includes('DELETE FROM sneak_consumer_favorites WHERE user_id = ? AND site_id = ? AND listing_key = ?')) {
+                    if (nq.includes('DELETE FROM sneak_consumer_favorites WHERE user_id = ? AND site_id = ?')) {
                         tables.sneak_consumer_favorites = tables.sneak_consumer_favorites.filter(
-                            f => !(f.user_id === boundArgs[0] && f.site_id === boundArgs[1] && f.listing_key === boundArgs[2])
+                            f => !(f.user_id === boundArgs[0] && f.site_id === boundArgs[1] && (boundArgs.length === 2 || f.listing_key === boundArgs[2]))
                         );
                         return { meta: { changes: 1 }, success: true };
                     }
@@ -582,13 +582,13 @@ function createMockConsumerDB() {
 
 describe('CCOR IDX / SNEAK Consumer Worker & Identity (Phase 7.3C1A)', () => {
 
-    test('1. Health and Version check returns build 2026.09.01.7.4b2', async () => {
+    test('1. Health and Version check returns build 2026.12.04.1', async () => {
         const req = new Request('https://sneak-idx-consumer-staging.bonitaspringsrealtors.workers.dev/api/consumer/version');
         const res = await worker.fetch(req, {});
         assert.equal(res.status, 200);
         const data = await res.json();
         assert.equal(data.service, 'sneak-consumer-worker');
-        assert.equal(data.build, '2026.09.01.7.4b2');
+        assert.equal(data.build, '2026.12.04.1');
         assert.equal(data.status, 'healthy');
     });
 
@@ -673,19 +673,37 @@ describe('CCOR IDX / SNEAK Consumer Worker & Identity (Phase 7.3C1A)', () => {
         const knownHash = await sha256Hex(rawToken);
         linkRecord.token_hash = knownHash;
 
-        // 2. Consume magic link via GET /api/consumer/auth/verify?token=...
-        const verifyReq = new Request(`https://consumer.staging/api/consumer/auth/verify?token=${rawToken}`);
-        const verifyRes = await worker.fetch(verifyReq, env);
-        assert.equal(verifyRes.status, 302, 'Verify endpoint must 302 redirect');
+        // Mail scanners and browser previews cannot consume the link.
+        const endpoint = 'https://consumer.staging/api/consumer/auth/verify';
+        for (const method of ['HEAD', 'GET', 'GET']) {
+            const preview = await worker.fetch(new Request(`${endpoint}?token=${rawToken}`, { method }), env);
+            assert.equal(preview.status, 200);
+            if (method === 'GET') assert.match(await preview.text(), /Continue to property search/);
+            else assert.equal(await preview.text(), '');
+            assert.equal(linkRecord.used_at, null);
+            assert.equal(db.tables.sneak_consumer_auth_exchanges.length, 0);
+        }
+
+        const confirm = (origin) => worker.fetch(new Request(endpoint, {
+            method: 'POST',
+            headers: { Origin: origin },
+            body: new URLSearchParams({ token: rawToken }),
+        }), env);
+        assert.equal((await confirm('https://other.example')).status, 401);
+        assert.equal(linkRecord.used_at, null);
+
+        const verifyRes = await confirm('https://consumer.staging');
+        assert.equal(verifyRes.status, 303);
         const redirectUrl = new URL(verifyRes.headers.get('Location'));
         assert.equal(redirectUrl.origin, 'https://member1.com');
         assert.equal(redirectUrl.pathname, '/idx-search');
         assert.ok(redirectUrl.searchParams.has('auth_code'));
         const authCode = redirectUrl.searchParams.get('auth_code');
+        assert.equal((await confirm('https://consumer.staging')).status, 401);
 
-        // 3. Replay prevention: reusing the token must fail
-        const replayRes = await worker.fetch(verifyReq, env);
-        assert.equal(replayRes.status, 401);
+        const wrongTenant = await exchangeAuthCodeForSession(db, { code: authCode, siteKey: 'site-mem-2' });
+        assert.equal(wrongTenant, null);
+        assert.equal(db.tables.sneak_consumer_auth_exchanges[0].used_at, null);
 
         // 4. Exchange auth_code for session token
         const idxSession = await createSignedIdxSession('site-mem-1');
@@ -698,7 +716,7 @@ describe('CCOR IDX / SNEAK Consumer Worker & Identity (Phase 7.3C1A)', () => {
                 session: idxSession
             })
         });
-        const exchangeRes = await worker.fetch(exchangeReq, env);
+        const exchangeRes = await worker.fetch(exchangeReq.clone(), env);
         assert.equal(exchangeRes.status, 200);
         const exchangeData = await exchangeRes.json();
         assert.ok(exchangeData.consumerSession);
@@ -706,8 +724,8 @@ describe('CCOR IDX / SNEAK Consumer Worker & Identity (Phase 7.3C1A)', () => {
         const consumerSession = exchangeData.consumerSession;
 
         // 5. Replay exchange code must fail
-        const replayExchangeRes = await worker.fetch(exchangeReq, env);
-        assert.equal(replayExchangeRes.status, 400);
+        const replayExchangeRes = await worker.fetch(exchangeReq.clone(), env);
+        assert.equal(replayExchangeRes.status, 401);
 
         // 6. Access /api/consumer/auth/me
         const meReq = new Request('https://consumer.staging/api/consumer/auth/me?site=site-mem-1', {
@@ -823,6 +841,56 @@ describe('CCOR IDX / SNEAK Consumer Worker & Identity (Phase 7.3C1A)', () => {
         assert.equal(mergeRes.status, 200);
         const mergeData = await mergeRes.json();
         assert.equal(mergeData.success, true);
+    });
+
+    test('saved homes persist through logout and returning sign-in and clear only the signed-in account', async () => {
+        const db = createMockConsumerDB();
+        const env = { DB: db, SNEAK_ENV: 'staging' };
+        const email = 'returning-favorites@example.com';
+        const siteKey = 'site-mem-1';
+        async function signIn() {
+            await requestConsumerMagicLink(db, {
+                siteKey, email, returnUrl: 'https://member1.com/idx-search', ipHash: 'returning-favorites', env,
+            });
+            const token = generateRawToken();
+            db.tables.sneak_consumer_magic_links.at(-1).token_hash = await sha256Hex(token);
+            const verified = await verifyAndConsumeConsumerMagicLink(db, token);
+            return exchangeAuthCodeForSession(db, { siteKey, code: verified.exchangeCode });
+        }
+        const request = (path, session, options = {}) => worker.fetch(new Request(`https://consumer.staging/api/consumer/${path}`, {
+            ...options,
+            headers: { Authorization: 'Bearer ' + session.consumerSession, 'Content-Type': 'application/json' },
+        }), env);
+
+        const first = await signIn();
+        const listingKey = db.tables.sneak_listings[0].ListingKey;
+        const saved = await request('favorites', first, {
+            method: 'POST', body: JSON.stringify({ site: siteKey, listingKey }),
+        });
+        assert.equal(saved.status, 200);
+        assert.equal((await request('auth/logout', first, { method: 'POST' })).status, 200);
+        assert.equal((await request(`favorites?site=${siteKey}`, first)).status, 401);
+
+        // Old attempts earlier in the day do not block a returning buyer.
+        const identifier = await sha256Hex(email);
+        for (let i = 0; i < 6; i++) {
+            db.tables.sneak_consumer_login_attempts.push({
+                identifier_hash: identifier, attempt_type: 'email',
+                created_at: new Date(Date.now() - 20 * 60 * 1000).toISOString(),
+            });
+        }
+        const returning = await signIn();
+        assert.notEqual(returning.consumerSession, first.consumerSession);
+        assert.equal(returning.user.id, first.user.id);
+        const before = await (await request(`favorites?site=${siteKey}`, returning)).json();
+        assert.equal(before.favorites[0].listingKey, listingKey);
+        db.tables.sneak_consumer_favorites.push({ id: 'other', user_id: 'other-buyer', site_id: 'site_1', listing_key: listingKey });
+        assert.equal((await request('favorites?site=site-mem-2', returning, { method: 'DELETE' })).status, 403);
+        assert.equal((await request(`favorites?site=${siteKey}`, returning, { method: 'DELETE' })).status, 200);
+        const after = await (await request(`favorites?site=${siteKey}`, returning)).json();
+        assert.deepEqual(after.favorites, []);
+        assert.ok(db.tables.sneak_consumer_favorites.some(row => row.id === 'other'));
+        assert.ok(!db.tables.sneak_consumer_favorites.some(row => row.user_id === returning.user.id));
     });
 
     test('7. Server Favorites Limit: Max 200 listings enforced', async () => {

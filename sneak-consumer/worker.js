@@ -21,6 +21,7 @@ import {
     handleListFavorites,
     handleAddFavorite,
     handleRemoveFavorite,
+    handleClearFavorites,
     handleMergeFavorites,
     handleListSavedSearches,
     handleCreateSavedSearch,
@@ -45,7 +46,7 @@ import {
     handleDisableSharedListShare
 } from './api.js';
 
-const CONSUMER_BUILD = '2026.09.01.7.4b2';
+const CONSUMER_BUILD = '2026.12.04.1';
 
 function consumerAuthEnabled(env) {
     const value = env?.CONSUMER_AUTH_ENABLED;
@@ -127,7 +128,7 @@ export default {
         }
 
         // 2. Magic Link Verification (Direct browser navigation / redirect)
-        if (url.pathname === '/api/consumer/auth/verify' && method === 'GET') {
+        if (url.pathname === '/api/consumer/auth/verify' && ['GET', 'HEAD', 'POST'].includes(method)) {
             return await handleVerifyMagicLink(req, url, env, ctx);
         }
 
@@ -175,6 +176,10 @@ export default {
 
             if (url.pathname === '/api/consumer/favorites' && method === 'POST') {
                 return await handleAddFavorite(req, env, allowedOrigin);
+            }
+
+            if (url.pathname === '/api/consumer/favorites' && method === 'DELETE') {
+                return await handleClearFavorites(req, url, env, allowedOrigin);
             }
 
             if (url.pathname.startsWith('/api/consumer/favorites/') && method === 'DELETE') {
