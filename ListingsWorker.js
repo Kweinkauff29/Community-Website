@@ -1,3 +1,209 @@
+// ---------------------------------------------------------------------------
+// OData pass-through policy for /api/v2/OData/bsaor/*.
+// The proxy attaches the association's Bridge token, so it only forwards what our own
+// sites and tools need: three resources, a fixed list of public fields, filters and sorts
+// on known fields only, capped page sizes, and browser calls only from our own sites.
+// Server-side callers (ccor-listings-public via service binding, the member hub, staff
+// tools) send no Origin header and get the same field limits.
+// ---------------------------------------------------------------------------
+const ALLOWED_ORIGINS = [
+    /^https:\/\/(www\.)?coconutcoastopenhouses\.com$/,
+    /^https:\/\/(www\.)?coconutcoastrealtors\.org$/,
+    /^https:\/\/([a-z0-9-]+\.)?coconut-coast-openhouses\.pages\.dev$/,
+    /^https:\/\/[a-z0-9-]+\.bonitaspringsrealtors\.workers\.dev$/,
+    /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/,
+];
+
+const PROXY_RESOURCES = {
+    Property: {
+        fields: [
+            'ListingKey', 'ListingId', 'StandardStatus', 'MlsStatus', 'ListPrice', 'OriginalListPrice', 'ClosePrice', 'CloseDate',
+            'ListingContractDate', 'PurchaseContractDate', 'StatusChangeTimestamp', 'DaysOnMarket', 'ModificationTimestamp',
+            'UnparsedAddress', 'StreetNumber', 'StreetName', 'StreetSuffix', 'City', 'StateOrProvince', 'PostalCode', 'CountyOrParish',
+            'SubdivisionName', 'MLSAreaMajor', 'Coordinates',
+            'BedroomsTotal', 'BathroomsTotalInteger', 'BathroomsFull', 'BathroomsHalf', 'LivingArea', 'LotSizeAcres', 'YearBuilt',
+            'GarageSpaces', 'PoolPrivateYN', 'WaterfrontYN', 'PropertyType', 'PropertySubType', 'PublicRemarks',
+            'ListAgentKey', 'ListAgentMlsId', 'ListAgentFullName', 'ListAgentEmail', 'ListOfficeKey', 'ListOfficeName', 'ListOfficePhone',
+            'CoListAgentKey', 'CoListAgentFullName', 'BuyerAgentKey', 'BuyerAgentFullName', 'BuyerOfficeName',
+            'InternetEntireListingDisplayYN', 'InternetAddressDisplayYN', 'PhotosCount', 'Media',
+        ],
+        // may appear in $filter, never returned
+        filterOnly: ['OriginatingSystemKey', 'OriginatingSystemName'],
+        requireFilter: true,
+    },
+    Member: {
+        fields: ['MemberKey', 'MemberMlsId', 'MemberFirstName', 'MemberLastName', 'MemberFullName', 'MemberStateLicense', 'MemberStatus',
+            'MemberDesignation', 'OfficeKey', 'OfficeMlsId', 'ModificationTimestamp'],
+        filterOnly: ['MemberEmail'],
+        requireFilter: true,
+    },
+    Office: {
+        fields: ['OfficeKey', 'OfficeMlsId', 'OfficeName', 'BSAOR_OfficeLongName', 'OfficeCity', 'OfficeStateOrProvince', 'OfficePhone',
+            'OfficeStatus', 'MainOfficeKey', 'ModificationTimestamp'],
+        filterOnly: [],
+        requireFilter: false,
+    },
+};
+const MEDIA_FIELDS = ['MediaURL', 'Order', 'ShortDescription'];
+const ADDRESS_FIELDS = ['UnparsedAddress', 'StreetNumber', 'StreetName', 'StreetSuffix', 'Coordinates'];
+const FILTER_WORDS = new Set(['eq', 'ne', 'gt', 'ge', 'lt', 'le', 'and', 'or', 'not', 'true', 'false', 'null',
+    'contains', 'startswith', 'endswith', 'tolower', 'toupper']);
+const MAX_TOP = 200;
+const MAX_SKIP = 10000;
+const MAX_FILTER_LENGTH = 6000;
+
+function corsHeaders(origin) {
+    return origin && ALLOWED_ORIGINS.some(re => re.test(origin))
+        ? { 'Access-Control-Allow-Origin': origin, 'Vary': 'Origin' }
+        : { 'Vary': 'Origin' };
+}
+
+function jsonResponse(body, status, origin, extra = {}) {
+    return new Response(typeof body === 'string' ? body : JSON.stringify(body), {
+        status,
+        headers: { 'Content-Type': 'application/json; charset=utf-8', 'X-Content-Type-Options': 'nosniff', ...corsHeaders(origin), ...extra },
+    });
+}
+
+// Strip quoted strings; every remaining word must be an allowed field, operator/function, number or date piece.
+export function checkFilter(filter, allowed) {
+    if (filter.length > MAX_FILTER_LENGTH) return 'filter too long';
+    const bare = filter.replace(/'(?:[^']|'')*'/g, ' ');
+    if (bare.includes("'")) return 'unbalanced quote in filter';
+    if (/[^A-Za-z0-9_\s().:,+-]/.test(bare)) return 'unsupported characters in filter';
+    for (const tok of bare.match(/[A-Za-z_][A-Za-z0-9_]*/g) || []) {
+        if (FILTER_WORDS.has(tok.toLowerCase()) || allowed.has(tok)) continue;
+        if (/^T\d/.test(tok) || tok === 'Z') continue; // ISO date-time pieces
+        return `field not allowed in filter: ${tok}`;
+    }
+    return '';
+}
+
+export function cleanRecord(resource, rec) {
+    const out = {};
+    for (const f of PROXY_RESOURCES[resource].fields) if (rec[f] !== undefined) out[f] = rec[f];
+    if (resource === 'Property') {
+        if (rec.InternetAddressDisplayYN === false) for (const f of ADDRESS_FIELDS) if (f in out) out[f] = null;
+        if (Array.isArray(out.Media)) {
+            out.Media = out.Media.map(m => Object.fromEntries(MEDIA_FIELDS.filter(k => m && m[k] !== undefined).map(k => [k, m[k]])));
+        }
+    }
+    return out;
+}
+
+// Turns the caller's query into the only query we will send to Bridge, or returns { error }.
+export function buildUpstreamQuery(resource, params) {
+    const spec = PROXY_RESOURCES[resource];
+    const q = new URLSearchParams();
+
+    const filter = params.get('$filter') || '';
+    if (filter) {
+        const bad = checkFilter(filter, new Set([...spec.fields, ...spec.filterOnly]));
+        if (bad) return { error: bad };
+        q.set('$filter', filter);
+    } else if (spec.requireFilter) {
+        return { error: '$filter is required' };
+    }
+
+    const asked = (params.get('$select') || '').split(',').map(s => s.trim()).filter(f => spec.fields.includes(f));
+    const select = asked.length ? asked : [...spec.fields];
+    if (resource === 'Property') {
+        for (const f of ['InternetEntireListingDisplayYN', 'InternetAddressDisplayYN']) if (!select.includes(f)) select.push(f);
+    }
+    q.set('$select', select.join(','));
+
+    const orderby = params.get('$orderby');
+    if (orderby) {
+        const ok = orderby.split(',').every(part => {
+            const [f, dir, extra] = part.trim().split(/\s+/);
+            return spec.fields.includes(f) && (!dir || /^(asc|desc)$/i.test(dir)) && !extra;
+        });
+        if (!ok) return { error: 'orderby field not allowed' };
+        q.set('$orderby', orderby);
+    }
+
+    const topRaw = params.get('$top');
+    const top = topRaw === null || topRaw === '' || isNaN(Number(topRaw)) ? 25 : Math.floor(Number(topRaw));
+    q.set('$top', String(Math.min(MAX_TOP, Math.max(0, top))));
+
+    const skip = Math.floor(Number(params.get('$skip')));
+    if (skip > 0) q.set('$skip', String(Math.min(skip, MAX_SKIP)));
+
+    if (params.get('$count') === 'true') q.set('$count', 'true');
+    return { query: q };
+}
+
+async function safeEqual(a, b) {
+    const enc = new TextEncoder();
+    const [ha, hb] = await Promise.all([crypto.subtle.digest('SHA-256', enc.encode(a)), crypto.subtle.digest('SHA-256', enc.encode(b))]);
+    const x = new Uint8Array(ha), y = new Uint8Array(hb);
+    let diff = 0;
+    for (let i = 0; i < x.length; i++) diff |= x[i] ^ y[i];
+    return diff === 0;
+}
+
+// Sync endpoints run the full Bridge sync, so they need `Authorization: Bearer <SYNC_KEY>`.
+// With no SYNC_KEY secret set they are switched off.
+async function isSyncAuthorized(req, env) {
+    if (!env.SYNC_KEY) return false;
+    const m = (req.headers.get('Authorization') || '').match(/^Bearer\s+(.+)$/);
+    return !!m && await safeEqual(m[1].trim(), env.SYNC_KEY);
+}
+
+async function proxyOData(req, env, ctx, url) {
+    const origin = req.headers.get('Origin');
+    if (origin && !ALLOWED_ORIGINS.some(re => re.test(origin))) return jsonResponse({ error: 'origin not allowed' }, 403, null);
+    if (req.method === 'OPTIONS') {
+        return new Response(null, { status: 204, headers: { ...corsHeaders(origin), 'Access-Control-Allow-Methods': 'GET, HEAD, OPTIONS', 'Access-Control-Max-Age': '86400' } });
+    }
+    if (req.method !== 'GET' && req.method !== 'HEAD') return jsonResponse({ error: 'read-only' }, 405, origin);
+
+    const m = url.pathname.match(/^\/api\/v2\/OData\/bsaor\/(Property|Member|Office)$/);
+    if (!m) return jsonResponse({ error: 'not found' }, 404, origin);
+    const resource = m[1];
+
+    const built = buildUpstreamQuery(resource, url.searchParams);
+    if (built.error) return jsonResponse({ error: built.error }, 400, origin);
+    const q = built.query;
+    const limitMedia = url.searchParams.get('_limitMedia') === '1';
+
+    const cache = caches.default;
+    const cacheKey = new Request(`${url.origin}${url.pathname}?${q}${limitMedia ? '&_limitMedia=1' : ''}`, { method: 'GET' });
+    const hit = await cache.match(cacheKey);
+    if (hit) return jsonResponse(await hit.text(), 200, origin, { 'Cache-Control': 'public, max-age=300', 'CF-Cache-Status': 'HIT' });
+
+    const upstream = new URL(`https://api.bridgedataoutput.com/api/v2/OData/bsaor/${resource}?${q}`);
+    upstream.searchParams.set('access_token', env.BRIDGE_TOKEN);
+
+    let res;
+    try { res = await fetch(upstream, { headers: { Accept: 'application/json' } }); }
+    catch { return jsonResponse({ error: 'listings service unavailable' }, 502, origin); }
+    if (!res.ok) {
+        const status = res.status === 400 ? 400 : res.status === 429 ? 429 : 502;
+        return jsonResponse({ error: `listings service ${res.status}` }, status, origin);
+    }
+
+    let data;
+    try { data = await res.json(); } catch { return jsonResponse({ error: 'bad response from listings service' }, 502, origin); }
+    let value = Array.isArray(data.value) ? data.value : [];
+    if (resource === 'Property') value = value.filter(l => l.InternetEntireListingDisplayYN !== false);
+    value = value.map(r => cleanRecord(resource, r));
+    if (limitMedia) {
+        value.forEach(p => {
+            if (Array.isArray(p.Media) && p.Media.length > 1) {
+                p.Media.sort((a, b) => (a.Order || 0) - (b.Order || 0));
+                p.Media = [p.Media[0]];
+            }
+        });
+    }
+    const out = { value };
+    if (data['@odata.count'] !== undefined) out['@odata.count'] = data['@odata.count'];
+    const body = JSON.stringify(out);
+
+    ctx.waitUntil(cache.put(cacheKey, new Response(body, { headers: { 'Content-Type': 'application/json', 'Cache-Control': 'public, s-maxage=300' } })));
+    return jsonResponse(body, 200, origin, { 'Cache-Control': 'public, max-age=300' });
+}
+
 export default {
     async fetch(req, env, ctx) {
         const url = new URL(req.url);
@@ -49,93 +255,20 @@ export default {
             return new Response(JSON.stringify(data), { headers });
         }
 
-        // Temporary endpoints to trigger sync manually
-        if (url.pathname === '/api/manual-sync') {
-            await this.syncListings(env);
-            await this.syncOpenHouses(env);
-            return new Response('Sync Triggered (Listings + Open Houses)', { status: 200 });
+        // Manual sync triggers: need `Authorization: Bearer <SYNC_KEY>` (secret); off when SYNC_KEY is unset.
+        if (url.pathname === '/api/manual-sync' || url.pathname === '/api/sync-listings' || url.pathname === '/api/sync-openhouses') {
+            if (!(await isSyncAuthorized(req, env))) return new Response('Not found', { status: 404 });
+            if (url.pathname !== '/api/sync-openhouses') await this.syncListings(env);
+            if (url.pathname !== '/api/sync-listings') await this.syncOpenHouses(env);
+            return new Response('Sync complete', { status: 200 });
         }
 
-        if (url.pathname === '/api/sync-listings') {
-            await this.syncListings(env);
-            return new Response('Listings synced successfully', { status: 200 });
+        // Restricted OData pass-through (see PROXY_RESOURCES above)
+        if (url.pathname.startsWith('/api/v2/')) {
+            return proxyOData(req, env, ctx, url);
         }
 
-        if (url.pathname === '/api/sync-openhouses') {
-            await this.syncOpenHouses(env);
-            return new Response('Open houses synced successfully', { status: 200 });
-        }
-
-        // Allow basic API access
-        if (!url.pathname.startsWith('/api/v2/') && url.pathname !== '/api/debug-keys') {
-            return new Response('Not allowed', { status: 403 });
-        }
-
-        if (url.pathname === '/api/debug-keys') {
-            const testUrl = `https://api.bridgedataoutput.com/api/v2/OData/bsaor/Property?$top=1&access_token=${env.BRIDGE_TOKEN}`;
-            const res = await fetch(testUrl);
-            const data = await res.json();
-            const keys = data.value && data.value[0] ? Object.keys(data.value[0]) : [];
-            return new Response(JSON.stringify(keys), { headers: { 'Content-Type': 'application/json' } });
-        }
-
-        // Check edge cache first for OData requests
-        const cache = caches.default;
-        const cacheKey = new Request(req.url, { method: 'GET' });
-        const cached = await cache.match(cacheKey);
-        if (cached) {
-            const h = new Headers(cached.headers);
-            h.set('CF-Cache-Status', 'HIT');
-            return new Response(await cached.text(), { status: cached.status, headers: h });
-        }
-
-        // Build upstream URL
-        const upstream = new URL('https://api.bridgedataoutput.com' + url.pathname);
-        const EXCLUDE = ['access_token', '_limitmedia'];
-        url.searchParams.forEach((v, k) => {
-            if (!EXCLUDE.includes(k.toLowerCase())) upstream.searchParams.set(k, v);
-        });
-
-        // Use the same token
-        upstream.searchParams.set('access_token', env.BRIDGE_TOKEN);
-
-        const res = await fetch(upstream, { headers: { Accept: 'application/json' } });
-        const headers = new Headers(res.headers);
-        headers.set('Access-Control-Allow-Origin', '*');
-
-        let body = await res.text();
-        const ct = headers.get('content-type') || '';
-
-        if (ct.includes('application/json')) {
-            try {
-                const j = JSON.parse(body);
-                const rewrite = (u) => {
-                    if (!u) return u;
-                    const p = new URL(u);
-                    p.searchParams.delete('access_token');
-                    return `${url.origin}${p.pathname}?${p.searchParams.toString()}`;
-                };
-                if (j['@odata.nextLink']) j['@odata.nextLink'] = rewrite(j['@odata.nextLink']);
-                if (j.next) j.next = rewrite(j.next);
-
-                if (url.searchParams.get('_limitMedia') === '1' && Array.isArray(j.value)) {
-                    j.value.forEach(p => {
-                        if (p.Media && Array.isArray(p.Media) && p.Media.length > 1) {
-                            p.Media.sort((a, b) => (a.Order || 0) - (b.Order || 0));
-                            p.Media = [p.Media[0]];
-                        }
-                    });
-                }
-                body = JSON.stringify(j);
-            } catch { }
-        }
-
-        headers.set('Cache-Control', 'public, s-maxage=300');
-        const out = new Response(body, { status: res.status, headers });
-        if (res.ok && ct.includes('application/json')) {
-            ctx.waitUntil(cache.put(cacheKey, out.clone()));
-        }
-        return out;
+        return new Response('Not allowed', { status: 403 });
     },
 
     async scheduled(event, env, ctx) {

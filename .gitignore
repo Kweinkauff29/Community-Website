@@ -24,3 +24,7 @@ Thumbs.db
 
 # Scratch SQL generated during hydration/sync
 scratch/*.sql
+
+# market-history backfill output (Bridge data)
+backfill-out/
+backfill-started-at.txt

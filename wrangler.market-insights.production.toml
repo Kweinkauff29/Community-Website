@@ -1,0 +1,33 @@
+# Market Insights (Domus replacement): read-only dashboard, embeds and /api/market/*. Makes no Bridge calls.
+name = "market-insights"
+main = "market-insights/worker.js"
+compatibility_date = "2026-09-01"
+workers_dev = true
+
+[observability]
+enabled = true
+head_sampling_rate = 1
+
+# Market history, written only by sneak-idx-sync.
+[[d1_databases]]
+binding = "HISTORY"
+database_name = "mls-history"
+database_id = "47bf5116-c6fe-44fe-ad23-84bf1c03d8ae"
+migrations_dir = "market-history/migrations"
+
+# SNEAK profiles, read only for agent branding (?site=<site_key>).
+[[d1_databases]]
+binding = "DB"
+database_name = "sneak-idx-production"
+database_id = "9d3c529d-a769-4ab3-9385-d9c8bc5e937d"
+
+# Member sessions, saved branding/export settings and uploaded headshots/logos.
+[[d1_databases]]
+binding = "APP"
+database_name = "market-insights-app"
+database_id = "be53c78b-d970-46ec-8dee-477ac59991da"
+migrations_dir = "market-insights/migrations"
+
+[vars]
+HUB_URL = "https://ccor-member-hub-prototype.bonitaspringsrealtors.workers.dev"
+# HUB_LAUNCH_SECRET is a secret shared with the Member Hub: `wrangler secret put HUB_LAUNCH_SECRET`.

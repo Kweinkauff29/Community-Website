@@ -18,6 +18,7 @@ import {
 } from './bridge.js';
 import { transformListingRecord } from './transforms.js';
 import { acquireLock, renewLock, releaseLock, recordSyncRun } from './lock.js';
+import { markHistoryRemovedSafely } from './market-history-sync.js';
 
 const BATCH_CHUNK_SIZE = 50;
 const MISSING_CHUNK_SIZE = 25;
@@ -407,9 +408,13 @@ export async function runListingReconciliation(env) {
 
         await releaseLock(env.DB, jobName, lockId);
 
+        // bridgeKeys passed every completeness guard above, so it is safe to flag history listings missing from it.
+        const historyRemoved = await markHistoryRemovedSafely(env, bridgeKeys);
+
         const summary = {
             job: jobName,
             status: 'success',
+            historyRemoved,
             startedAt,
             finishedAt,
             durationSeconds,

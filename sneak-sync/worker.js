@@ -14,6 +14,7 @@ import { runListingDelta, runFullInventoryBootstrap } from './listing-sync.js';
 import { runOpenHouseSync } from './open-house-sync.js';
 import { refreshPublishedPropertyDetails } from './property-details.js';
 import { runListingReconciliation } from './reconciliation.js';
+import { runMarketHistoryNightly } from './market-history-sync.js';
 
 export const SNEAK_SYNC_BUILD = '2026.09.01.7.4b2';
 
@@ -109,7 +110,10 @@ export default {
                 break;
 
             case "23 7 * * *":
-                ctx.waitUntil(runListingReconciliation(env));
+                // Reconciliation first (it flags removed listings in history), then the history snapshot and aggregates.
+                ctx.waitUntil(runListingReconciliation(env)
+                    .catch(err => console.error('[RECONCILIATION FAILED]:', err.message))
+                    .then(() => runMarketHistoryNightly(env)));
                 break;
 
             default:
@@ -123,5 +127,6 @@ export {
     runListingDelta,
     runFullInventoryBootstrap,
     runOpenHouseSync,
-    runListingReconciliation
+    runListingReconciliation,
+    runMarketHistoryNightly
 };

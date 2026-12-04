@@ -17,5 +17,13 @@ database_name = "sneak-idx-production"
 database_id = "9d3c529d-a769-4ab3-9385-d9c8bc5e937d"
 migrations_dir = "migrations"
 
+# Market Insights history (market-history/). Created 2026-12-03; schema: market-history/migrations.
+# The 15-minute pull writes every changed record here; the 7:23 cron runs the snapshot and aggregates.
+[[d1_databases]]
+binding = "HISTORY"
+database_name = "mls-history"
+database_id = "47bf5116-c6fe-44fe-ad23-84bf1c03d8ae"
+migrations_dir = "market-history/migrations"
+
 [triggers]
 crons = ["*/15 * * * *", "7 * * * *", "23 7 * * *"]
