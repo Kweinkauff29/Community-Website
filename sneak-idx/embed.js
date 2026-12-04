@@ -536,6 +536,21 @@
         const resizeObserver = !isQuickSearch && typeof ResizeObserver === 'function'
             ? new ResizeObserver(applyHeight) : null;
         resizeObserver?.observe(container);
+        let viewportFrame;
+        function updateFrameViewport() {
+            if (isQuickSearch || viewportFrame || !container.isConnected) return;
+            viewportFrame = requestAnimationFrame(() => {
+                viewportFrame = null;
+                const rect = iframe.getBoundingClientRect();
+                const viewport = window.visualViewport;
+                const visibleTop = viewport?.offsetTop || 0;
+                const top = Math.max(rect.top, visibleTop);
+                const bottom = Math.min(rect.bottom, visibleTop + (viewport?.height || window.innerHeight));
+                if (bottom > top) iframe.contentWindow?.postMessage({
+                    type: 'SNEAK_VIEWPORT', siteKey, top: top - rect.top, height: bottom - top
+                }, frameOrigin);
+            });
+        }
         function handleMessage(e) {
             if (!e.data || e.data.type !== 'SNEAK_RESIZE' || e.origin !== frameOrigin ||
                 e.source !== iframe.contentWindow || e.data.siteKey !== siteKey) return;
@@ -558,6 +573,7 @@
                 contentSized = fitsContent;
                 reportedHeight = newHeight;
                 applyHeight();
+                updateFrameViewport();
                 if (detailChanged && iframe.getBoundingClientRect().top < 0) {
                     iframe.scrollIntoView({block:'start'});
                 }
@@ -565,6 +581,12 @@
         }
         window.addEventListener('resize', applyHeight);
         window.addEventListener('message', handleMessage);
+        const viewportEvents = [
+            [window, 'scroll'], [window, 'resize'], [window.visualViewport, 'scroll'], [window.visualViewport, 'resize']
+        ];
+        if (!isQuickSearch) {
+            for (const [target, event] of viewportEvents) target?.addEventListener(event, updateFrameViewport, {passive:true});
+        }
         // Site builders and React can replace embeds after navigation.
         const removalObserver = new MutationObserver(() => {
             if (container.isConnected) return;
@@ -572,10 +594,13 @@
             removalObserver.disconnect();
             window.removeEventListener('resize', applyHeight);
             window.removeEventListener('message', handleMessage);
+            for (const [target, event] of viewportEvents) target?.removeEventListener(event, updateFrameViewport);
+            if (viewportFrame) cancelAnimationFrame(viewportFrame);
         });
         removalObserver.observe(container.parentNode || document.body, {childList:true});
         function requestFrameSize() {
             iframe.contentWindow?.postMessage({type:'SNEAK_MEASURE',siteKey},frameOrigin);
+            updateFrameViewport();
         }
         iframe.addEventListener('load', requestFrameSize);
         requestFrameSize();

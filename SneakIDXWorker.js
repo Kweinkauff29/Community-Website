@@ -114,18 +114,20 @@ export default {
             }, 400);
         }
 
-        // 6. Tenant Resolution & Session Authorization
-        const authResult = await resolveAndAuthorizeRequest(req, siteKey, origin, referer, env);
-        if (!authResult.authorized) {
-            return jsonResponse({
-                error: authResult.error || 'Unauthorized',
-                message: authResult.message || 'Access denied for this site key or session.'
-            }, authResult.status || 403);
-        }
-
-        const { site, branding, allowedOrigin } = authResult;
-
+        let allowedOrigin = origin || null;
         try {
+            // 6. Tenant Resolution & Session Authorization
+            const authResult = await resolveAndAuthorizeRequest(req, siteKey, origin, referer, env);
+            if (!authResult.authorized) {
+                return jsonResponse({
+                    error: authResult.error || 'Unauthorized',
+                    message: authResult.message || 'Access denied for this site key or session.'
+                }, authResult.status || 403);
+            }
+
+            const { site, branding } = authResult;
+            allowedOrigin = authResult.allowedOrigin;
+
             // --- ROUTE: GET /idx/v1/config ---
             if (url.pathname === '/idx/v1/config' && req.method === 'GET') {
                 return await handleGetConfig(url, site, branding, env, allowedOrigin);
@@ -191,6 +193,14 @@ export default {
             return jsonResponse({ error: 'NotFound', message: 'Endpoint not found.' }, 404, allowedOrigin);
         } catch (err) {
             console.error('Unhandled SNEAK Worker Error:', err);
+            if (/D1(?:_ERROR|_EXEC_ERROR).*overload/i.test(String(err?.message))) {
+                const response = jsonResponse({
+                    error: 'InventoryBusy',
+                    message: 'Property inventory is temporarily busy. Please try again.'
+                }, 503, allowedOrigin);
+                response.headers.set('Retry-After', '1');
+                return response;
+            }
             return jsonResponse({
                 error: 'InternalServerError',
                 message: 'An unexpected error occurred while processing your request.'
@@ -411,6 +421,7 @@ export async function handleHostedPortal(req, env, routeSiteKey) {
     const frame = new URL('/search/',url.origin);
     frame.searchParams.set('site',site.site_key);frame.searchParams.set('session',session);frame.searchParams.set('embed','true');
     frame.searchParams.set('detail_flow','1');
+    frame.searchParams.set('results_per_page','6');
     frame.searchParams.set('host_page',new URL(buyerPortalPath(site.site_key),url.origin).href);
     if(url.searchParams.get('auth_code'))frame.searchParams.set('auth_code',url.searchParams.get('auth_code'));
     if(url.searchParams.get('ccor_listing'))frame.searchParams.set('ccor_listing',url.searchParams.get('ccor_listing'));

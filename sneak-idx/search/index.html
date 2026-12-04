@@ -2389,7 +2389,11 @@
     /* Consumer Auth & Account Modals (Phase 7.3C1A) */
     .consumer-modal-overlay {
       position: fixed;
-      top: 0; left: 0; right: 0; bottom: 0;
+      top: var(--buyer-visible-top, 0px);
+      left: 0;
+      right: 0;
+      height: var(--buyer-visible-height, 100dvh);
+      box-sizing: border-box;
       background: rgba(11, 19, 41, 0.7);
       backdrop-filter: blur(4px);
       z-index: 12000;
@@ -2398,11 +2402,13 @@
       justify-content: center;
       padding: 16px;
       opacity: 0;
+      visibility: hidden;
       pointer-events: none;
       transition: opacity 0.25s ease;
     }
     .consumer-modal-overlay.open {
       opacity: 1;
+      visibility: visible;
       pointer-events: auto;
     }
     .consumer-modal-card {
@@ -2413,6 +2419,9 @@
       max-width: 440px;
       padding: 28px;
       position: relative;
+      max-height: 100%;
+      overflow-y: auto;
+      overscroll-behavior: contain;
       transform: translateY(12px);
       transition: transform 0.25s ease;
     }
@@ -4276,6 +4285,7 @@
     document.addEventListener('DOMContentLoaded', async () => {
       if (IS_EMBEDDED) document.body.classList.add('is-embedded');
       if (EXPAND_EMBEDDED_DETAIL) document.documentElement.classList.add('idx-auto-height');
+      initBuyerDialogViewport();
 
       // Check for Showcase Grid Mode (e.g. data-layout="grid" or layout=grid)
       const urlLayout = urlParams.get('layout') || urlParams.get('mode');
@@ -5421,12 +5431,22 @@
       fetchMapMarkers(false);
     }
 
+    async function fetchIdxRead(url, { signal } = {}) {
+      const options = { headers: getAuthHeaders(), signal };
+      const response = await fetch(url, options);
+      if (![502, 503, 504].includes(response.status)) return response;
+      await new Promise(resolve => setTimeout(resolve, 950 + Math.random() * 300));
+      signal?.throwIfAborted();
+      return fetch(url, options);
+    }
+
     async function fetchListings(page = 1, isViewportMove = false) {
       currentPage = page;
       if (searchAbortController) {
         searchAbortController.abort();
       }
       searchAbortController = new AbortController();
+      const { signal } = searchAbortController;
 
       if (isViewportMove) {
         const listLoader = document.getElementById('listLoader');
@@ -5441,10 +5461,7 @@
         queryParams.set('limit', resultsPerPage());
         if (document.body.classList.contains('layout-grid-showcase')) queryParams.set('status', 'All');
 
-        const res = await fetch(`${API_BASE}/idx/v1/search?${queryParams.toString()}`, {
-          headers: getAuthHeaders(),
-          signal: searchAbortController.signal
-        });
+        const res = await fetchIdxRead(`${API_BASE}/idx/v1/search?${queryParams.toString()}`, { signal });
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
 
         const data = await res.json();
@@ -5452,6 +5469,7 @@
         totalCount = data.pagination?.total || allListings.length;
         totalPages = data.pagination?.totalPages || 1;
 
+        if (signal.aborted) return;
         renderListings(allListings);
         renderCarousel(allListings);
         updatePaginationUI(data.pagination);
@@ -5467,12 +5485,13 @@
       } catch (err) {
         if (err.name === 'AbortError') return;
         console.error('Search error:', err);
-        document.getElementById('listingsGrid').innerHTML = `<div style="grid-column:1/-1;padding:40px;text-align:center;color:#ef4444;"><i class="fas fa-exclamation-triangle" style="font-size:2rem;margin-bottom:10px;"></i><p>Unable to load listings. Please try again.</p></div>`;
+        const grid = document.getElementById('listingsGrid');
+        grid.innerHTML = `<div role="status" style="grid-column:1/-1;padding:32px;text-align:center"><p>Listings are temporarily unavailable.</p><button type="button" class="save-search-btn">Try again</button></div>`;
+        grid.querySelector('button').onclick = () => fetchListings(page, isViewportMove);
       } finally {
-        if (isViewportMove) {
+        if (!signal.aborted) {
           const listLoader = document.getElementById('listLoader');
           if (listLoader) listLoader.style.display = 'none';
-        } else {
           showLoading(false);
         }
       }
@@ -5483,24 +5502,22 @@
         mapAbortController.abort();
       }
       mapAbortController = new AbortController();
+      const { signal } = mapAbortController;
 
       const mapLoader = document.getElementById('mapLoader');
       if (isViewportMove && mapLoader) mapLoader.style.display = 'flex';
 
       try {
         const queryParams = buildFilterParams(true);
-        const res = await fetch(`${API_BASE}/idx/v1/map?${queryParams.toString()}`, {
-          headers: getAuthHeaders(),
-          signal: mapAbortController.signal
-        });
+        const res = await fetchIdxRead(`${API_BASE}/idx/v1/map?${queryParams.toString()}`, { signal });
         if (!res.ok) return;
         const data = await res.json();
-        renderMapMarkers(data.data || [], Boolean(data.truncated));
+        if (!signal.aborted) renderMapMarkers(data.data || [], Boolean(data.truncated));
       } catch (err) {
         if (err.name === 'AbortError') return;
         console.warn('Map error:', err);
       } finally {
-        if (mapLoader) mapLoader.style.display = 'none';
+        if (mapLoader && !signal.aborted) mapLoader.style.display = 'none';
       }
     }
 
@@ -6037,10 +6054,7 @@
 
     async function fetchDetailMedia(request) {
       try {
-        const response = await fetch(API_BASE + '/idx/v1/listing/' + encodeURIComponent(request.listingKey) + '/media?site=' + encodeURIComponent(SITE_KEY), {
-          headers: getAuthHeaders(),
-          signal: request.signal
-        });
+        const response = await fetchIdxRead(API_BASE + '/idx/v1/listing/' + encodeURIComponent(request.listingKey) + '/media?site=' + encodeURIComponent(SITE_KEY), { signal: request.signal });
         if (!response.ok || !detailRequests.isCurrent(request)) return [];
         const payload = await response.json();
         if (String(payload.listingKey || '') !== request.listingKey) return [];
@@ -6057,8 +6071,6 @@
 
       const optimistic = optimisticSummary || allListings.find(listing => listing.ListingKey === listingKey) || { ListingKey: listingKey };
       const request = detailRequests.begin(listingKey);
-      let detailFailed = false;
-      let detailResolved = false;
 
       currentDetail = optimistic;
       detailIdx = 0;
@@ -6076,25 +6088,13 @@
       }
       document.getElementById('detailScrollRegion').scrollTop = 0;
 
-      const detailPromise = fetch(API_BASE + '/idx/v1/listing/' + encodeURIComponent(listingKey) + '?site=' + encodeURIComponent(SITE_KEY), {
-        headers: getAuthHeaders(),
-        signal: request.signal
-      });
-      const mediaPromise = fetchDetailMedia(request);
-
-      mediaPromise.then(mediaUrls => {
-        if (!detailFailed && detailRequests.isCurrent(request) && mediaUrls.length) {
-          const detailMedia = detailResolved ? safeDetailMedia(detailHydration.mediaFromDetail(currentDetail)) : [];
-          setGalleryMedia(detailHydration.chooseGallery(detailMedia, mediaUrls, currentMediaUrls));
-        }
-      });
+      const detailPromise = fetchIdxRead(API_BASE + '/idx/v1/listing/' + encodeURIComponent(listingKey) + '?site=' + encodeURIComponent(SITE_KEY), { signal: request.signal });
       recordDetailViewInBackground(listingKey);
 
       try {
         const response = await detailPromise;
         if (!detailRequests.isCurrent(request)) return;
         if (!response.ok) {
-          detailFailed = true;
           renderDetailUnavailable();
           return;
         }
@@ -6103,7 +6103,6 @@
         const fullDetail = payload?.data;
         if (!detailRequests.matchesListing(request, fullDetail)) return;
 
-        detailResolved = true;
         currentDetail = fullDetail;
         const capture = tenantConfig?.leadCaptureSettings;
         if (!consumerUser && capture?.popup_mode === 'after_views') {
@@ -6122,9 +6121,14 @@
 
         const detailMedia = safeDetailMedia(detailHydration.mediaFromDetail(fullDetail));
         setGalleryMedia(detailHydration.chooseGallery(detailMedia, [], currentMediaUrls));
+        if (detailMedia.length < 2) {
+          const mediaUrls = await fetchDetailMedia(request);
+          if (detailRequests.isCurrent(request) && mediaUrls.length) {
+            setGalleryMedia(detailHydration.chooseGallery(detailMedia, mediaUrls, currentMediaUrls));
+          }
+        }
       } catch (error) {
         if (error?.name === 'AbortError' || !detailRequests.isCurrent(request)) return;
-        detailFailed = true;
         console.warn('Listing detail fetch error:', error);
         renderDetailUnavailable();
       }
@@ -6397,6 +6401,50 @@
         localStorage.setItem(RECENT_STORAGE_KEY, JSON.stringify(recentlyViewedEntries.map(entry => ({ key: entry.key, viewedAt: entry.viewedAt }))));
       }
       renderRecentlyViewed();
+    }
+
+    function setBuyerVisibleViewport(top, height) {
+      if (!Number.isFinite(top) || !Number.isFinite(height) || height < 1) return;
+      const root = document.documentElement;
+      root.style.setProperty('--buyer-visible-top', Math.max(0, top) + 'px');
+      root.style.setProperty('--buyer-visible-height', height + 'px');
+    }
+
+    function initBuyerDialogViewport() {
+      if (window.parent === window) return;
+
+      // The hosted buyer portal and its search frame share an origin.
+      const frame = window.frameElement;
+      if (frame) {
+        const viewport = window.parent.visualViewport;
+        let animation;
+        const measure = () => {
+          if (animation) return;
+          animation = requestAnimationFrame(() => {
+            animation = null;
+            const rect = frame.getBoundingClientRect();
+            const top = Math.max(rect.top, viewport?.offsetTop || 0);
+            const bottom = Math.min(rect.bottom, (viewport?.offsetTop || 0) + (viewport?.height || window.parent.innerHeight));
+            setBuyerVisibleViewport(top - rect.top, bottom - top);
+          });
+        };
+        const events = [
+          [window.parent, 'scroll'], [window.parent, 'resize'], [window, 'resize'],
+          [viewport, 'scroll'], [viewport, 'resize']
+        ];
+        for (const [target, event] of events) target?.addEventListener(event, measure, { passive: true });
+        window.addEventListener('pagehide', () => {
+          for (const [target, event] of events) target?.removeEventListener(event, measure);
+          if (animation) cancelAnimationFrame(animation);
+        }, { once: true });
+        measure();
+      } else {
+        window.addEventListener('message', event => {
+          if (event.source === window.parent && event.data?.type === 'SNEAK_VIEWPORT' && event.data.siteKey === SITE_KEY) {
+            setBuyerVisibleViewport(event.data.top, event.data.height);
+          }
+        });
+      }
     }
 
     function updateAdaptiveEmbedHeight() {

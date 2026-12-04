@@ -55,7 +55,7 @@ describe('SNEAK IDX listing detail and multi-photo regression', () => {
 
     test('5. allListings cache supplies optimism but never bypasses the detail fetch', () => {
         assert.match(uiSource, /optimisticSummary \|\| allListings\.find/);
-        assert.match(uiSource, /const detailPromise = fetch\(API_BASE \+ '\/idx\/v1\/listing\/'/);
+        assert.match(uiSource, /const detailPromise = fetchIdxRead\(API_BASE \+ '\/idx\/v1\/listing\/'/);
         assert.doesNotMatch(uiSource, /if \(item\) \{\s*openDetail\(item\);\s*return;/);
     });
 
@@ -88,7 +88,7 @@ describe('SNEAK IDX listing detail and multi-photo regression', () => {
     });
 
     test('9. inaccessible detail removes optimistic summary content', () => {
-        assert.match(uiSource, /if \(!response\.ok\) \{\s*detailFailed = true;\s*renderDetailUnavailable\(\);\s*return;/);
+        assert.match(uiSource, /if \(!response\.ok\) \{\s*renderDetailUnavailable\(\);\s*return;/);
         assert.match(uiSource, /function renderDetailUnavailable\(\) \{[\s\S]*currentDetail = null;[\s\S]*setGalleryMedia\(\[\]\);/);
         assert.match(uiSource, /This property is no longer available\./);
     });
@@ -97,10 +97,8 @@ describe('SNEAK IDX listing detail and multi-photo regression', () => {
         const detailStart = uiSource.indexOf('async function openDetailByKey');
         const detailEnd = uiSource.indexOf('window.openDetailByKey = openDetailByKey', detailStart);
         const detailBody = uiSource.slice(detailStart, detailEnd);
-        assert.match(detailBody, /const mediaPromise = fetchDetailMedia\(request\);/);
         assert.match(detailBody, /const response = await detailPromise;/);
-        assert.doesNotMatch(detailBody, /await mediaPromise/);
-        assert.match(detailBody, /renderDetailRecord\(fullDetail\);/);
+        assert.match(detailBody, /renderDetailRecord\(fullDetail\);[\s\S]*if \(detailMedia.length < 2\) \{\s*const mediaUrls = await fetchDetailMedia\(request\);/);
     });
 
     test('11. Land and Commercial categories do not receive fake residential facts', () => {
