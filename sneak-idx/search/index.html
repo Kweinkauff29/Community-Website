@@ -5290,6 +5290,9 @@
       const p = new URLSearchParams();
       p.set('site', SITE_KEY);
       p.set('propertyType', currentPropertyType);
+      if (urlParams.get('status') === 'All' || document.body.classList.contains('layout-grid-showcase')) {
+        p.set('status', 'All');
+      }
       if (filterForeclosure) p.set('foreclosure', '1');
 
       // Search Box
@@ -5413,7 +5416,6 @@
         const queryParams = buildFilterParams(true);
         queryParams.set('page', page);
         queryParams.set('limit', resultsPerPage());
-        if (document.body.classList.contains('layout-grid-showcase')) queryParams.set('status', 'All');
 
         const res = await fetchIdxRead(`${API_BASE}/idx/v1/search?${queryParams.toString()}`, { signal });
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
