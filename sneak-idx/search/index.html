@@ -3474,10 +3474,10 @@
 
   <!-- Mobile / Tablet Segmented Toggle (<= 1024px) -->
   <div class="mobile-view-toggle-bar" id="mobileViewToggleBar">
-    <button class="mobile-toggle-btn active" id="mobileToggleList" onclick="setMobileViewMode('list')">
+    <button type="button" class="mobile-toggle-btn active" id="mobileToggleList" aria-pressed="true" disabled>
       <i class="fas fa-list"></i> List View (<span id="mobileListCount">0</span>)
     </button>
-    <button class="mobile-toggle-btn" id="mobileToggleMap" onclick="setMobileViewMode('map')">
+    <button type="button" class="mobile-toggle-btn" id="mobileToggleMap" aria-pressed="false" disabled>
       <i class="fas fa-map-marked-alt"></i> Map View
     </button>
   </div>
@@ -5053,14 +5053,16 @@
     }
 
     // --- Mobile / Tablet View Mode Toggle ---
-    window.setMobileViewMode = function(mode) {
+    function setMobileViewMode(mode) {
       mobileViewMode = mode;
       const listBtn = document.getElementById('mobileToggleList');
       const mapBtn = document.getElementById('mobileToggleMap');
       const mainContainer = document.getElementById('mainContainer');
 
-      if (listBtn) listBtn.classList.toggle('active', mode === 'list');
-      if (mapBtn) mapBtn.classList.toggle('active', mode === 'map');
+      listBtn.classList.toggle('active', mode === 'list');
+      listBtn.setAttribute('aria-pressed', String(mode === 'list'));
+      mapBtn.classList.toggle('active', mode === 'map');
+      mapBtn.setAttribute('aria-pressed', String(mode === 'map'));
 
       if (mainContainer) {
         mainContainer.classList.toggle('mobile-list-view', mode === 'list');
@@ -5072,7 +5074,7 @@
           map.invalidateSize();
         }, 60);
       }
-    };
+    }
 
     async function loadTenantConfig() {
       try {
@@ -7000,6 +7002,13 @@
 
     // --- Event Listeners Setup ---
     function setupEventListeners() {
+      const listToggle = document.getElementById('mobileToggleList');
+      const mapToggle = document.getElementById('mobileToggleMap');
+      listToggle.addEventListener('click', () => setMobileViewMode('list'));
+      mapToggle.addEventListener('click', () => setMobileViewMode('map'));
+      listToggle.disabled = false;
+      mapToggle.disabled = false;
+
       // Property Category Pills
       document.getElementById('propertyTypePills').addEventListener('click', e => {
         const btn = e.target.closest('.pill-btn');
