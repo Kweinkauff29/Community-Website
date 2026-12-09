@@ -219,6 +219,7 @@ export async function handleGetMemberBranding(db, memberContext) {
  * PUT /api/member/branding
  */
 export async function handleUpdateMemberBranding(db, memberContext, body) {
+    if (!['owner','admin'].includes(memberContext.member_role)) return error('Only owners and administrators can update branding.',403,'Forbidden');
     const { account_id, user_id } = memberContext;
     const site = await db.prepare("SELECT id, site_name, site_key FROM sneak_sites WHERE account_id = ? LIMIT 1").bind(account_id).first();
     if (!site) return error('No site configured', 404);
@@ -416,6 +417,7 @@ export async function handleGetMemberWebsiteConfig(db, memberContext, env) {
  * PUT /api/member/website
  */
 export async function handleUpdateMemberWebsiteConfig(db, memberContext, body, env) {
+    if (!['owner','admin'].includes(memberContext.member_role)) return error('Only owners and administrators can update website settings.',403,'Forbidden');
     const { account_id, user_id } = memberContext;
     const site = await db.prepare("SELECT * FROM sneak_sites WHERE account_id = ?").bind(account_id).first();
     if (!site) return error('No site found for this account', 404);

@@ -24,3 +24,7 @@ binding = "DB"
 database_name = "sneak-idx-production"
 database_id = "9d3c529d-a769-4ab3-9385-d9c8bc5e937d"
 migrations_dir = "migrations"
+
+[[r2_buckets]]
+binding = "WEBSITE_MEDIA"
+bucket_name = "ccor-idx-website-media"

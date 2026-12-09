@@ -19,3 +19,7 @@ database_id = "9d3c529d-a769-4ab3-9385-d9c8bc5e937d"
 migrations_dir = "migrations"
 
 # PILOT-01 uses an embed on the existing member website; no custom-host route is enabled.
+
+[[r2_buckets]]
+binding = "WEBSITE_MEDIA"
+bucket_name = "ccor-idx-website-media"

@@ -1,4 +1,5 @@
 import { templateStyles } from './styles.js';
+import { videoSource, websiteSectionsFor } from '../../sneak-shared/website-customization.js';
 
 const profiles = {
     essential: { title: 'Find a home', listings: 'Featured Properties', areas: 'Search by community', about: 'Your local real estate guide', primary: '#153a36', accent: '#286556' },
@@ -62,9 +63,9 @@ function searchForm(base, className = '') {
 <div class="search-input"><input id="home-query" name="q" type="search" placeholder="Where are you looking?"><button class="button" type="submit">Search homes</button></div></form>`;
 }
 
-function hero(kind, config, base) {
+function hero(kind, config, base, showCommunities) {
     const headline = `<div class="hero-copy"><h1>${esc(config.hero_heading)}</h1><p>${esc(config.hero_subheading)}</p>
-${kind === 'coastal' ? `<div class="actions">${link(base, '/search', 'Explore properties', 'button')}${link(base, '/#communities', 'Explore communities', 'button outline')}</div>` : searchForm(base)}</div>`;
+${kind === 'coastal' ? `<div class="actions">${link(base, '/search', 'Explore properties', 'button')}${showCommunities ? link(base, '/#communities', 'Explore communities', 'button outline') : ''}</div>` : searchForm(base)}</div>`;
     const photo = image(config.hero_image_url, '', 'fetchpriority="high"');
     if (kind === 'coastal') return `<section class="coastal-hero ${photo ? 'with-photo' : ''}">${photo}<div class="wrap">${headline}</div></section>`;
     if (kind === 'brokerage') return `<section class="broker-hero"><div class="wrap broker-hero-grid">${headline}${photo ? `<div class="broker-image">${photo}</div>` : ''}</div></section>`;
@@ -132,6 +133,41 @@ function services(base) {
 <article><h3>Connect with the brokerage</h3><p>Get help choosing a community or planning your next move.</p>${link(base, '/contact', 'Contact the office', 'subtle-link')}</article></div></section>`;
 }
 
+function team(entries = []) {
+    if (!entries.length) return '';
+    return `<section class="wrap block" id="team"><div class="section-heading"><h2>Meet the team</h2></div>
+<div class="website-card-grid">${entries.map(person=>`<article class="website-card">${image(person.photo)}
+<div><h3>${esc(person.name)}</h3>${person.role ? `<p><strong>${esc(person.role)}</strong></p>` : ''}
+${person.bio ? `<p class="website-copy">${esc(person.bio)}</p>` : ''}</div></article>`).join('')}</div></section>`;
+}
+
+function gallery(entries = []) {
+    if (!entries.length) return '';
+    return `<section class="wrap block" id="media"><div class="section-heading"><h2>Photos and videos</h2></div>
+<div class="website-card-grid">${entries.map(entry=>{
+        const source = entry.type === 'video' ? videoSource(entry.url) : null;
+        const title = esc(entry.caption || 'Website video');
+        const media = source?.embed
+            ? `<iframe src="${esc(source.embed)}" title="${title}" loading="lazy" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe>`
+            : source?.file ? `<video src="${esc(source.file)}" aria-label="${title}" controls playsinline preload="metadata"></video>`
+                : entry.type === 'photo' ? image(entry.url,entry.alt || entry.caption) : '';
+        return media ? `<figure class="website-card">${media}${entry.caption ? `<figcaption>${esc(entry.caption)}</figcaption>` : ''}</figure>` : '';
+    }).join('')}</div></section>`;
+}
+
+function highlights(entries = []) {
+    return entries.map(entry=>`<section class="wrap block website-highlight">${image(entry.image)}
+<div><h2>${esc(entry.title)}</h2>${entry.body ? `<p class="website-copy">${esc(entry.body)}</p>` : ''}
+${entry.linkLabel && imageUrl(entry.url)?.startsWith('https://') ? link('',entry.url,entry.linkLabel,'button') : ''}</div></section>`).join('');
+}
+
+function homeBlocks(kind, customization, renderSections) {
+    const configured = Array.isArray(customization.sections) ? customization.sections : [];
+    const visibility = new Map(configured.map(section=>[section.id,section.visible]));
+    const order = new Set([...visibility.keys(), ...websiteSectionsFor(kind)]);
+    return [...order].filter(id=>visibility.get(id)!==false).map(id=>renderSections[id]?.() || '').join('');
+}
+
 function contact(config, base) {
     const action = esc(base + '/api/contact');
     return `<section class="wrap block interior contact"><div><h1>Get in touch</h1><p>${esc(config.contact_cta_text)}</p></div>
@@ -169,16 +205,25 @@ if (new URLSearchParams(location.search).get('interest') === 'selling') {
 export function renderTemplate(kind, page, options) {
     const { siteBundle, basePath = '', featuredListings = [], openHouses = [], servingOrigin = '', previewToken, searchParams } = options;
     const { branding, websiteConfig: config, site } = siteBundle;
+    const customization = siteBundle.customization || {};
     const profile = profiles[kind];
     let content;
     switch (page) {
         case '/': {
-            const areas = communities(config.featured_areas, profile.areas, basePath);
-            const properties = listings(profile.listings, featuredListings, basePath);
-            const upcoming = openHouses.length ? listings('Upcoming open houses', openHouses, basePath, true) : '';
-            const markets = kind === 'coastal' ? areas + properties : kind === 'brokerage' ? services(basePath) + areas + properties : properties + areas;
             const coastalSearch = kind === 'coastal' ? `<div class="wrap coastal-search">${searchForm(basePath)}</div>` : '';
-            content = hero(kind, config, basePath) + coastalSearch + markets + upcoming + agent(config, branding, profile, basePath);
+            const clientServices = kind === 'brokerage' ? services(basePath) : '';
+            const blocks = homeBlocks(kind,customization,{
+                listings:()=>listings(profile.listings,featuredListings,basePath),
+                communities:()=>communities(config.featured_areas,profile.areas,basePath),
+                openHouses:()=>openHouses.length ? listings('Upcoming open houses',openHouses,basePath,true) : '',
+                about:()=>agent(config,branding,profile,basePath),
+                team:()=>team(customization.team),
+                media:()=>gallery(customization.media),
+                highlights:()=>highlights(customization.highlights)
+            });
+            const showCommunities = config.featured_areas?.length &&
+                !customization.sections?.some(section=>section.id==='communities' && section.visible===false);
+            content = hero(kind, config, basePath, showCommunities) + coastalSearch + clientServices + blocks;
             break;
         }
         case '/search': {
@@ -200,7 +245,7 @@ export function renderTemplate(kind, page, options) {
             content = listings('Upcoming open houses', openHouses, basePath, true, true);
             break;
         case '/about':
-            content = agent(config, branding, profile, basePath, true);
+            content = agent(config, branding, profile, basePath, true) + team(customization.team);
             break;
         case '/contact':
             content = contact(config, basePath);

@@ -1,3 +1,4 @@
+import { websiteEditorMarkup, websiteEditorScript } from './website-editor-ui.js';
 import { assistantManagementScript } from '../sneak-assistant/manage-ui.js';
 import { listingPagesMarkup, listingPagesScript } from './listing-pages-ui.js';
 import { contactsDashboardScript } from '../sneak-shared/contacts-ui.js';
@@ -385,6 +386,7 @@ export function renderMemberUI() {
                 <button type="button" class="nav-item" data-tab="leads" onclick="switchTab('leads')">Leads</button>
                 <details class="idx-site-settings">
                     <summary class="nav-item">Website setup &amp; billing</summary>
+                    <button type="button" class="nav-item" data-tab="website-editor" onclick="switchTab('website-editor')">Website Editor</button>
                     <button type="button" class="nav-item" data-tab="domains" onclick="switchTab('domains')">Website & Domains</button>
                     <button type="button" class="nav-item" data-tab="branding" onclick="switchTab('branding')">Branding</button>
                     <button type="button" class="nav-item" data-tab="widgets" onclick="switchTab('widgets')">Widgets</button>
@@ -414,6 +416,7 @@ export function renderMemberUI() {
                             <button class="idx-workspace-link" onclick="switchTab('listing-pages')"><strong>Listing pages &amp; analytics</strong><span>Publish property pages and track their activity</span></button>
                             <button class="idx-workspace-link" onclick="switchTab('contacts')"><strong>Contacts &amp; inquiries</strong><span>See who’s looking and follow up</span></button>
                             <button class="idx-workspace-link" onclick="switchTab('embed')"><strong>Website integrations</strong><span>Connect search and listing widgets</span></button>
+                            <button class="idx-workspace-link" onclick="switchTab('website-editor')"><strong>Website editor</strong><span>Update your hosted template and content</span></button>
                         </div>
                     </section>
                     <h2 class="idx-section-title">Account activity</h2>
@@ -454,6 +457,7 @@ export function renderMemberUI() {
                 </div>
 
                 ${listingPagesMarkup}
+                ${websiteEditorMarkup}
                 <!-- Clients Tab (Phase 7.3C2B) -->
                 <div id="tab-clients" class="tab-pane" style="display: none;">
                     <div class="grid-cards">
@@ -1227,7 +1231,9 @@ export function renderMemberUI() {
                 if (group) group.open = true;
             }
 
-            if (tabId === 'listing-pages') {
+            if (tabId === 'website-editor') {
+                window.loadWebsiteEditor();
+            } else if (tabId === 'listing-pages') {
                 window.loadListingPages();
             } else if (tabId === 'contacts') {
                 if (typeof window.loadIdxContacts === 'function') window.loadIdxContacts();
@@ -1655,6 +1661,7 @@ export function renderMemberUI() {
         init();
     </script>
 <script>${listingPagesScript}</script>
+<script>${websiteEditorScript}</script>
 </body>
 </html>`;
 }

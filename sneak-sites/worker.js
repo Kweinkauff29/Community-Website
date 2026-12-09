@@ -92,6 +92,19 @@ export default {
         const url = new URL(request.url);
         const path = url.pathname;
         const method = request.method.toUpperCase();
+        const image = path.match(/^\/website-media\/([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$/);
+        if (image && ['GET','HEAD'].includes(method)) {
+            const asset = await env.WEBSITE_MEDIA?.[method === 'HEAD' ? 'head' : 'get'](image[1]);
+            if (!asset) return new Response('Image not found.', {status:404});
+            const headers = new Headers({
+                'Cache-Control':'public, max-age=31536000, immutable',
+                'X-Content-Type-Options':'nosniff',
+                'Content-Security-Policy':"default-src 'none'; sandbox"
+            });
+            asset.writeHttpMetadata(headers);
+            headers.set('ETag',asset.httpEtag);
+            return new Response(method === 'HEAD' ? null : asset.body,{headers});
+        }
 
         // 1. Health check
         if (path === '/health') {
@@ -216,7 +229,9 @@ export default {
         }
 
         const [featuredListings, openHouses] = await Promise.all([
-            subPath === '/' ? getFeaturedListings(env.DB, siteBundle.site, 6) : [],
+            subPath === '/' ? getFeaturedListings(env.DB, siteBundle.site, 6, {
+                keys: Array.isArray(siteBundle.customization.featuredListings) ? siteBundle.customization.featuredListings.slice(0,6) : []
+            }) : [],
             subPath === '/' || subPath === '/open-houses' ? getUpcomingOpenHouses(env.DB, siteBundle.site, 6) : []
         ]);
         const theme = String(siteBundle.websiteConfig.template_key).toLowerCase();

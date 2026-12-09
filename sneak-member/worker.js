@@ -1,3 +1,4 @@
+import { websiteEditor } from './website-editor.js';
 import { assistantManagement } from '../sneak-assistant/manage.js';
 import { listingPagesApi } from '../sneak-shared/listing-pages.js';
 import { renderPropertyPage } from '../sneak-shared/property-page.js';
@@ -239,6 +240,12 @@ export default {
 
             if (path === '/api/member/billing' && method === 'GET') {
                 return handleGetMemberBilling(env.DB, memberContext);
+            }
+
+            if ((path === '/api/member/website/editor' && ['GET','PUT'].includes(method)) ||
+                (['/api/member/website/editor/listings','/api/member/website/editor/preview'].includes(path) && method === 'GET') ||
+                (path === '/api/member/website/editor/media' && method === 'POST')) {
+                return websiteEditor(request, env, memberContext);
             }
 
             if (path === '/api/member/website' && method === 'GET') {

@@ -5,7 +5,8 @@
  */
 
 import { evaluateServingDecision } from '../sneak-shared/entitlement.js';
-import { applyListingDisplayControls } from '../sneak-shared/idx-query.js';
+import { applyListingDisplayControls, buildTenantListingScope } from '../sneak-shared/idx-query.js';
+import { readWebsiteCustomization } from '../sneak-shared/website-customization.js';
 
 /**
  * Resolves a full tenant site bundle (Site, Account, Entitlement, Branding, Website Config).
@@ -25,7 +26,7 @@ export async function resolveTenantSite(db, { siteKey, domain }) {
             w.hero_heading, w.hero_subheading, w.hero_image_url,
             w.about_heading, w.about_body, w.about_image_url,
             w.featured_areas_json, w.navigation_json, w.social_links_json,
-            w.seo_title, w.seo_description, w.footer_text, w.contact_cta_text
+            w.seo_title, w.seo_description, w.footer_text, w.contact_cta_text, w.customization_json
         FROM sneak_sites s
         JOIN sneak_accounts a ON s.account_id = a.id
         LEFT JOIN sneak_account_entitlements e ON a.id = e.account_id
@@ -98,6 +99,7 @@ export async function resolveTenantSite(db, { siteKey, domain }) {
         },
         servingDecision,
         isOperational: servingDecision.canServe,
+        customization: readWebsiteCustomization(row.customization_json),
         branding: {
             display_name: row.display_name || row.account_name || 'Premier Agent',
             brokerage: row.brokerage || 'Bonita Springs-Estero REALTORS®',
@@ -137,8 +139,11 @@ export async function resolveTenantSite(db, { siteKey, domain }) {
 /**
  * Fetches deterministic featured listings strictly within tenant scope.
  */
-export async function getFeaturedListings(db, site, limit = 6) {
+export async function getFeaturedListings(db, site, limit = 6, {keys = [], query: search = ''} = {}) {
     if (!db || !site) return [];
+    const scope = buildTenantListingScope(site);
+    if (!scope.valid) return [];
+    const params = [...scope.binds];
 
     let query = `
         SELECT 
@@ -149,16 +154,15 @@ export async function getFeaturedListings(db, site, limit = 6) {
             InternetAddressDisplayYN
         FROM sneak_listings
         WHERE StandardStatus = 'Active'
-          AND InternetEntireListingDisplayYN = 1
+          AND InternetEntireListingDisplayYN = 1 AND ${scope.clause}
     `;
-    const params = [];
-
-    if (site.scope_type === 'agent' && site.scope_value) {
-        query += ` AND ListAgentMlsId = ?`;
-        params.push(site.scope_value);
-    } else if (site.scope_type === 'office' && site.scope_value) {
-        query += ` AND ListOfficeMlsId = ?`;
-        params.push(site.scope_value);
+    if (keys.length) {
+        query += ` AND ListingKey IN (${keys.map(()=>'?').join(',')})`;
+        params.push(...keys);
+    } else if (search) {
+        query += ` AND (instr(lower(ListingId),lower(?)) > 0 OR instr(lower(City),lower(?)) > 0
+            OR (InternetAddressDisplayYN=1 AND instr(lower(UnparsedAddress),lower(?)) > 0))`;
+        params.push(search,search,search);
     }
 
     query += ` ORDER BY ModificationTimestamp DESC LIMIT ?`;
@@ -167,7 +171,10 @@ export async function getFeaturedListings(db, site, limit = 6) {
     try {
         const stmt = db.prepare(query);
         const res = await stmt.bind(...params).all();
-        return (res.results || []).map(applyListingDisplayControls);
+        const rows = (res.results || []).map(applyListingDisplayControls);
+        if (!keys.length) return rows;
+        const byKey = new Map(rows.map(row=>[row.ListingKey,row]));
+        return keys.map(key=>byKey.get(key)).filter(Boolean);
     } catch (err) {
         console.error('[FEATURED LISTINGS ERROR]', err.message);
         return [];
