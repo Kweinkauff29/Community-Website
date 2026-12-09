@@ -13,28 +13,11 @@ import {
 } from './data.js';
 import { handleContactSubmission } from './contact.js';
 
-export const SNEAK_SITES_BUILD = '2026.09.01.7.4b2';
-import {
-    renderEssentialHome,
-    renderEssentialSearch,
-    renderEssentialOpenHouses,
-    renderEssentialAbout,
-    renderEssentialContact
-} from './templates/essential.js';
-import {
-    renderCoastalHome,
-    renderCoastalSearch,
-    renderCoastalOpenHouses,
-    renderCoastalAbout,
-    renderCoastalContact
-} from './templates/coastal.js';
-import {
-    renderBrokerageHome,
-    renderBrokerageSearch,
-    renderBrokerageOpenHouses,
-    renderBrokerageAbout,
-    renderBrokerageContact
-} from './templates/brokerage.js';
+import { renderTemplate } from './templates/base.js';
+
+export const SNEAK_SITES_BUILD = '2026.12.09.templates';
+const sitePages = new Set(['/', '/search', '/open-houses', '/about', '/contact']);
+const themes = new Set(['essential', 'coastal', 'brokerage']);
 
 const SECURITY_HEADERS = {
     'X-Content-Type-Options': 'nosniff',
@@ -219,88 +202,29 @@ export default {
             });
         }
 
-        // 8. Load Scoped MLS Data for Home / Open Houses
-        const [featuredListings, openHouses] = await Promise.all([
-            (subPath === '/' || subPath === '') ? getFeaturedListings(env.DB, siteBundle.site, 6) : Promise.resolve([]),
-            (subPath === '/' || subPath === '' || subPath === '/open-houses') ? getUpcomingOpenHouses(env.DB, siteBundle.site, 6) : Promise.resolve([])
-        ]);
-
-        // 9. Template Dispatcher
-        const template = (siteBundle.websiteConfig.template_key || 'essential').toLowerCase();
-
-        // Optional cookie header to persist preview session across navigation clicks
+        // Render the same template components as the public showcase.
+        subPath = subPath.replace(/\/$/, '') || '/';
+        if (!sitePages.has(subPath)) return htmlResponse('<h1>Page Not Found</h1>', 404);
         const cookieHeader = isPreview && previewToken ? {
             'Set-Cookie': `sneak_preview_token=${encodeURIComponent(previewToken)}; Path=/preview/${siteKey}; SameSite=Lax; Max-Age=1800`
         } : {};
-
-        let responseHtml = '';
-
-        if (template === 'coastal') {
-            switch (subPath) {
-                case '/':
-                case '':
-                    responseHtml = renderCoastalHome({ siteBundle, featuredListings, openHouses, basePath, previewToken });
-                    break;
-                case '/search':
-                    responseHtml = renderCoastalSearch({ siteBundle, basePath, previewToken });
-                    break;
-                case '/open-houses':
-                    responseHtml = renderCoastalOpenHouses({ siteBundle, openHouses, basePath, previewToken });
-                    break;
-                case '/about':
-                    responseHtml = renderCoastalAbout({ siteBundle, basePath, previewToken });
-                    break;
-                case '/contact':
-                    responseHtml = renderCoastalContact({ siteBundle, basePath, previewToken });
-                    break;
-                default:
-                    return htmlResponse('<h1>Page Not Found</h1>', 404);
-            }
-        } else if (template === 'brokerage') {
-            switch (subPath) {
-                case '/':
-                case '':
-                    responseHtml = renderBrokerageHome({ siteBundle, featuredListings, openHouses, basePath, previewToken });
-                    break;
-                case '/search':
-                    responseHtml = renderBrokerageSearch({ siteBundle, basePath, previewToken });
-                    break;
-                case '/open-houses':
-                    responseHtml = renderBrokerageOpenHouses({ siteBundle, openHouses, basePath, previewToken });
-                    break;
-                case '/about':
-                    responseHtml = renderBrokerageAbout({ siteBundle, basePath, previewToken });
-                    break;
-                case '/contact':
-                    responseHtml = renderBrokerageContact({ siteBundle, basePath, previewToken });
-                    break;
-                default:
-                    return htmlResponse('<h1>Page Not Found</h1>', 404);
-            }
-        } else {
-            // Default: SNEAK Essential
-            switch (subPath) {
-                case '/':
-                case '':
-                    responseHtml = renderEssentialHome({ siteBundle, featuredListings, openHouses, basePath, previewToken });
-                    break;
-                case '/search':
-                    responseHtml = renderEssentialSearch({ siteBundle, basePath, previewToken });
-                    break;
-                case '/open-houses':
-                    responseHtml = renderEssentialOpenHouses({ siteBundle, openHouses, basePath, previewToken });
-                    break;
-                case '/about':
-                    responseHtml = renderEssentialAbout({ siteBundle, basePath, previewToken });
-                    break;
-                case '/contact':
-                    responseHtml = renderEssentialContact({ siteBundle, basePath, previewToken });
-                    break;
-                default:
-                    return htmlResponse('<h1>Page Not Found</h1>', 404);
-            }
+        const legacyListing = subPath === '/search' && url.searchParams.get('key');
+        if (legacyListing) {
+            url.searchParams.set('ccor_listing', legacyListing);
+            url.searchParams.delete('key');
+            return new Response(null, { status: 302, headers: { ...cookieHeader, Location: url.pathname + url.search } });
         }
 
-        return htmlResponse(responseHtml, 200, cookieHeader);
+        const [featuredListings, openHouses] = await Promise.all([
+            subPath === '/' ? getFeaturedListings(env.DB, siteBundle.site, 6) : [],
+            subPath === '/' || subPath === '/open-houses' ? getUpcomingOpenHouses(env.DB, siteBundle.site, 6) : []
+        ]);
+        const theme = String(siteBundle.websiteConfig.template_key).toLowerCase();
+        const servingOrigin = (env.SNEAK_SERVING_URL || (env.SNEAK_ENV === 'production'
+            ? 'https://sneak-idx-worker.bonitaspringsrealtors.workers.dev'
+            : 'https://sneak-idx-worker-staging.bonitaspringsrealtors.workers.dev')).replace(/\/$/, '');
+        return htmlResponse(renderTemplate(themes.has(theme) ? theme : 'essential', subPath, {
+            siteBundle, featuredListings, openHouses, basePath, previewToken, servingOrigin, searchParams: url.searchParams
+        }), 200, cookieHeader);
     }
 };

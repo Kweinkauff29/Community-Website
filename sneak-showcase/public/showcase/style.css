@@ -94,8 +94,10 @@ p + p { margin-top: 1rem; }
 .screen figcaption strong { margin-right: .35rem; }
 .template-grid { margin-top: 1.5rem; }
 .template-grid article { border: 1px solid var(--line); padding: 1.2rem; background: #fff; }
-.template-line { width: 100%; display: block; height: 9px; margin-bottom: .9rem; }
-.template-line.essential { background: #3f5d84; }.template-line.coastal { background: #af8758; }.template-line.brokerage { background: #2c504c; }
+.template-previews article { padding: 0; }
+.template-previews article > div { padding: 1.2rem; }
+.template-previews article > a { display: block; }
+.template-previews img { aspect-ratio: 900 / 548; height: auto; border-bottom: 1px solid var(--line); }
 .dark ol { padding-left: 1.4rem; }
 .dark li { margin-bottom: .65rem; }
 .code-box { border: 1px solid #ffffff4d; background: #091f1c; padding: 1rem; min-width: 0; }

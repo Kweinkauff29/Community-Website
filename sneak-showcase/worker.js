@@ -28,14 +28,21 @@ async function renderTemplate(url, env, template, section) {
     }
     const siteBundle = {
         site: { site_key: siteKey },
-        branding: { display_name: 'Sable & Tide Realty', brokerage: 'Demo brokerage', primary_color: '#153d37', secondary_color: '#945335' },
+        branding: { display_name: 'Sable & Tide Realty', brokerage: 'Demo brokerage' },
         websiteConfig: {
             template_key: template, site_title: 'Sable & Tide Realty', seo_description: 'A fictional CCOR IDX website template preview.',
-            tagline: 'Real estate along Florida’s Gulf Coast', hero_image_url: '/showcase/coast.webp',
-            hero_heading: 'Find your place on the Gulf.', hero_subheading: 'Discover Southwest Florida with Sable & Tide Realty.',
+            tagline: 'Real estate along Florida’s Gulf Coast',
+            hero_image_url: { essential: '/showcase/juniper.webp', coastal: '/showcase/coast.webp', brokerage: '/showcase/copper.webp' }[template],
+            hero_heading: { essential: 'Find a home that fits.', coastal: 'Life along the Gulf.', brokerage: 'Real estate across Southwest Florida.' }[template],
+            hero_subheading: 'Explore homes in Bonita Springs, Estero, and Naples with Sable & Tide Realty.',
             about_image_url: '/showcase/copper.webp', about_body: 'Meet Avery Lane, a fictional Southwest Florida agent. This page previews how your own bio and service area would appear.',
             contact_cta_text: 'Try a sample inquiry. It is simulated and will not be delivered or saved.',
-            footer_text: 'Sample site. Listings and brokerage details are fictional.', featured_areas: []
+            footer_text: 'Sample site. Listings and brokerage details are fictional.',
+            featured_areas: [
+                { name: 'Bonita Springs', description: 'Explore homes near the Gulf and Estero Bay.', image_url: '/showcase/coast.webp' },
+                { name: 'Naples', description: 'Browse residences in and around Naples.', image_url: '/showcase/sandpiper.webp' },
+                { name: 'Estero', description: 'Find homes and explore neighborhoods in Estero.', image_url: '/showcase/indigo.webp' }
+            ]
         }
     };
     const featured = section === '/' ? await env.DB.prepare(
@@ -45,10 +52,9 @@ async function renderTemplate(url, env, template, section) {
         'SELECT l.*, l.PrimaryPhoto AS MediaURL, o.OpenHouseDate FROM sneak_open_houses o JOIN sneak_listings l USING (ListingKey) WHERE o.OpenHouseDate >= date(\'now\') ORDER BY o.OpenHouseDate'
     ).all() : { results: [] };
 
-    const result = render({ siteBundle, featuredListings: featured.results, openHouses: events.results, basePath });
+    const result = render({ siteBundle, featuredListings: featured.results, openHouses: events.results, basePath, servingOrigin: url.origin });
     return html(result
-        .replace(/https:\/\/sneak-idx-worker-staging\.bonitaspringsrealtors\.workers\.dev\/embed\.js/g, '/embed.js')
-        .replace('<body>', '<body>' + sampleNotice(format + ' template preview. All listings are fictional.'))
+        .replace(/<body(?:\s[^>]*)?>/i, tag => tag + sampleNotice(format + ' template preview. All listings are fictional.'))
         .replace(/<meta name="robots" content="index, follow"\s*\/?>/i, '<meta name="robots" content="noindex">'));
 }
 

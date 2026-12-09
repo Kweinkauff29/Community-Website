@@ -5,6 +5,7 @@
  */
 
 import { evaluateServingDecision } from '../sneak-shared/entitlement.js';
+import { applyListingDisplayControls } from '../sneak-shared/idx-query.js';
 
 /**
  * Resolves a full tenant site bundle (Site, Account, Entitlement, Branding, Website Config).
@@ -119,7 +120,7 @@ export async function resolveTenantSite(db, { siteKey, domain }) {
             about_heading: row.about_heading || `About ${row.display_name || row.account_name}`,
             about_body: row.about_body || 'Dedicated to providing exceptional real estate advisory and MLS representation across Bonita Springs, Estero, Naples, and Southwest Florida.',
             about_image_url: row.about_image_url || row.agent_photo_url || null,
-            featured_areas: featuredAreas.length > 0 ? featuredAreas : [
+            featured_areas: Array.isArray(featuredAreas) && featuredAreas.length > 0 ? featuredAreas : [
                 { name: 'Bonita Springs', description: 'Gulf beaches, boating, and golf clubs', filter: 'Bonita Springs', image_url: 'https://images.unsplash.com/photo-1507525428034-b723cf961d3e?auto=format&fit=crop&w=600&q=80' },
                 { name: 'Estero', description: 'Vibrant master-planned communities and Estero Bay', filter: 'Estero', image_url: 'https://images.unsplash.com/photo-1544644181-1484b3fdfc62?auto=format&fit=crop&w=600&q=80' },
                 { name: 'Naples', description: 'World-class dining, luxury estates, and white sand beaches', filter: 'Naples', image_url: 'https://images.unsplash.com/photo-1580587771525-78b9dba3b914?auto=format&fit=crop&w=600&q=80' }
@@ -144,9 +145,11 @@ export async function getFeaturedListings(db, site, limit = 6) {
             ListingKey, ListPrice, StandardStatus, PropertyType, PropertySubType,
             UnparsedAddress, City, StateOrProvince, PostalCode,
             BedroomsTotal, BathroomsTotalInteger, LivingArea,
-            MediaURL, ModificationTimestamp
+            PrimaryPhoto, ModificationTimestamp, ListOfficeName, OriginatingSystemName,
+            InternetAddressDisplayYN
         FROM sneak_listings
         WHERE StandardStatus = 'Active'
+          AND InternetEntireListingDisplayYN = 1
     `;
     const params = [];
 
@@ -164,7 +167,7 @@ export async function getFeaturedListings(db, site, limit = 6) {
     try {
         const stmt = db.prepare(query);
         const res = await stmt.bind(...params).all();
-        return res.results || [];
+        return (res.results || []).map(applyListingDisplayControls);
     } catch (err) {
         console.error('[FEATURED LISTINGS ERROR]', err.message);
         return [];
@@ -183,10 +186,12 @@ export async function getUpcomingOpenHouses(db, site, limit = 6) {
             o.OpenHouseKey, o.ListingKey, o.OpenHouseDate, o.OpenHouseStartTime, o.OpenHouseEndTime,
             l.UnparsedAddress, l.City, l.StateOrProvince, l.PostalCode,
             l.ListPrice, l.BedroomsTotal, l.BathroomsTotalInteger, l.LivingArea,
-            l.MediaURL, l.PropertySubType
+            l.PrimaryPhoto, l.PropertySubType, l.ListOfficeName, l.OriginatingSystemName,
+            l.InternetAddressDisplayYN
         FROM sneak_open_houses o
         JOIN sneak_listings l ON o.ListingKey = l.ListingKey
         WHERE l.StandardStatus = 'Active'
+          AND l.InternetEntireListingDisplayYN = 1
           AND (o.OpenHouseEndTime >= ? OR o.OpenHouseDate >= date('now'))
     `;
     const params = [nowIso];
@@ -205,7 +210,7 @@ export async function getUpcomingOpenHouses(db, site, limit = 6) {
     try {
         const stmt = db.prepare(query);
         const res = await stmt.bind(...params).all();
-        return res.results || [];
+        return (res.results || []).map(applyListingDisplayControls);
     } catch (err) {
         console.error('[OPEN HOUSES ERROR]', err.message);
         return [];

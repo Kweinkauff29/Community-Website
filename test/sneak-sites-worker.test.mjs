@@ -100,9 +100,9 @@ function createMockSitesDB() {
             { account_id: 'acc_office_c', status: 'active', plan: 'pro', grace_until: null }
         ],
         sneak_listings: [
-            { ListingKey: 'list_1', ListAgentMlsId: 'B3650316', ListOfficeMlsId: 'BPRI', ListPrice: 850000, StandardStatus: 'Active', UnparsedAddress: '101 Bay View DR', City: 'Bonita Springs', StateOrProvince: 'FL', ModificationTimestamp: '2026-08-20T12:00:00Z' },
-            { ListingKey: 'list_2', ListAgentMlsId: 'B3650316', ListOfficeMlsId: 'BPRI', ListPrice: 1250000, StandardStatus: 'Active', UnparsedAddress: '202 Gulf Coast WAY', City: 'Naples', StateOrProvince: 'FL', ModificationTimestamp: '2026-08-20T11:00:00Z' },
-            { ListingKey: 'list_3', ListAgentMlsId: 'OTHER_AGENT', ListOfficeMlsId: 'BPRI', ListPrice: 650000, StandardStatus: 'Active', UnparsedAddress: '303 River OAKS', City: 'Estero', StateOrProvince: 'FL', ModificationTimestamp: '2026-08-20T10:00:00Z' }
+            { ListingKey: 'list_1', InternetEntireListingDisplayYN: 1, InternetAddressDisplayYN: 1, ListOfficeName: 'Test Realty', ListAgentMlsId: 'B3650316', ListOfficeMlsId: 'BPRI', ListPrice: 850000, StandardStatus: 'Active', UnparsedAddress: '101 Bay View DR', City: 'Bonita Springs', StateOrProvince: 'FL', ModificationTimestamp: '2026-08-20T12:00:00Z' },
+            { ListingKey: 'list_2', InternetEntireListingDisplayYN: 1, InternetAddressDisplayYN: 0, ListAgentMlsId: 'B3650316', ListOfficeMlsId: 'BPRI', ListPrice: 1250000, StandardStatus: 'Active', UnparsedAddress: '202 Gulf Coast WAY', City: 'Naples', StateOrProvince: 'FL', ModificationTimestamp: '2026-08-20T11:00:00Z' },
+            { ListingKey: 'list_3', InternetEntireListingDisplayYN: 0, InternetAddressDisplayYN: 1, ListAgentMlsId: 'OTHER_AGENT', ListOfficeMlsId: 'BPRI', ListPrice: 650000, StandardStatus: 'Active', UnparsedAddress: '303 River OAKS', City: 'Estero', StateOrProvince: 'FL', ModificationTimestamp: '2026-08-20T10:00:00Z' }
         ],
         sneak_open_houses: [
             { OpenHouseKey: 'oh_1', ListingKey: 'list_1', OpenHouseDate: '2026-08-23', OpenHouseStartTime: '13:00', OpenHouseEndTime: '16:00' }
@@ -171,10 +171,10 @@ function createMockSitesDB() {
                         };
                     }
                     if (query.includes('FROM sneak_listings') && query.includes('ListAgentMlsId = ?')) {
-                        return { results: tables.sneak_listings.filter(l => l.ListAgentMlsId === boundArgs[0]) };
+                        return { results: tables.sneak_listings.filter(l => l.ListAgentMlsId === boundArgs[0] && l.InternetEntireListingDisplayYN === 1) };
                     }
                     if (query.includes('FROM sneak_listings') && query.includes('ListOfficeMlsId = ?')) {
-                        return { results: tables.sneak_listings.filter(l => l.ListOfficeMlsId === boundArgs[0]) };
+                        return { results: tables.sneak_listings.filter(l => l.ListOfficeMlsId === boundArgs[0] && l.InternetEntireListingDisplayYN === 1) };
                     }
                     if (query.includes('FROM sneak_open_houses o')) {
                         return { results: tables.sneak_open_houses.map(oh => {
@@ -235,9 +235,13 @@ describe('SNEAK Website Engine & Multi-Tenant Templates Suite (Phase 6)', () => 
         assert.ok(html.includes('PREVIEW MODE'));
         assert.ok(html.includes('Sarah Agent'));
         assert.ok(html.includes('Find Your Place in Southwest Florida'));
-        assert.ok(html.includes('ess-hero-search'));
+        assert.ok(html.includes('class="essential-hero"'));
         assert.ok(html.includes('Featured Properties'));
         assert.ok(html.includes('101 Bay View DR'));
+        assert.ok(html.includes('Listing courtesy of Test Realty'));
+        assert.ok(html.includes('Address Undisclosed'));
+        assert.ok(!html.includes('202 Gulf Coast WAY'));
+        assert.ok(html.includes('/search?ccor_listing=list_1'));
         assert.ok(html.includes('<meta name="robots" content="noindex, nofollow" />'));
         assert.ok(html.includes('IDX technology powered by <strong>SNEAK</strong>'));
     });
@@ -253,7 +257,7 @@ describe('SNEAK Website Engine & Multi-Tenant Templates Suite (Phase 6)', () => 
 
         assert.ok(html.includes('David Coastal'));
         assert.ok(html.includes('Southwest Florida Coastal Residences'));
-        assert.ok(html.includes('cst-header-trans'));
+        assert.ok(html.includes('class="coastal-hero with-photo"'));
         assert.ok(html.includes('Selected Coastal Residences'));
         assert.ok(html.includes('Naples'));
     });
@@ -268,10 +272,11 @@ describe('SNEAK Website Engine & Multi-Tenant Templates Suite (Phase 6)', () => 
         const html = await res.text();
 
         assert.ok(html.includes('Gulf Premier Properties'));
-        assert.ok(html.includes('brk-topbar'));
+        assert.ok(html.includes('class="broker-hero"'));
         assert.ok(html.includes('Comprehensive Brokerage Representation'));
         assert.ok(html.includes('Brokerage Exclusive &amp; Office Listings'));
         assert.ok(html.includes('Client Services'));
+        assert.ok(!html.includes('303 River OAKS'));
     });
 
     test('TEST 5: Common Page Routes (/search, /open-houses, /about, /contact)', async () => {
@@ -283,8 +288,12 @@ describe('SNEAK Website Engine & Multi-Tenant Templates Suite (Phase 6)', () => 
         const searchRes = await worker.fetch(new Request(`https://sneak-idx-sites-staging.bonitaspringsrealtors.workers.dev/preview/site-agent-a/search?token=${encodeURIComponent(token)}`), env, {});
         assert.equal(searchRes.status, 200);
         const searchHtml = await searchRes.text();
-        assert.ok(searchHtml.includes('sneak-idx-root'));
-        assert.ok(searchHtml.includes('embed.js'));
+        assert.ok(searchHtml.includes('Open property search'));
+        assert.ok(searchHtml.includes('workers.dev/portal/site-agent-a'));
+
+        const legacy = await worker.fetch(new Request(`https://sneak-idx-sites-staging.bonitaspringsrealtors.workers.dev/preview/site-agent-a/search?key=list_1&token=${encodeURIComponent(token)}`), env, {});
+        assert.equal(legacy.status, 302);
+        assert.match(legacy.headers.get('Location'), /ccor_listing=list_1/);
 
         // /open-houses
         const ohRes = await worker.fetch(new Request(`https://sneak-idx-sites-staging.bonitaspringsrealtors.workers.dev/preview/site-agent-a/open-houses?token=${encodeURIComponent(token)}`), env, {});
