@@ -1,6 +1,4 @@
 import idx from '../SneakIDXWorker.js';
-import { assistantPage, readMessage } from '../sneak-assistant/worker.js';
-import { answerQuestion } from '../sneak-assistant/answers.js';
 import * as essential from '../sneak-sites/templates/essential.js';
 import * as coastal from '../sneak-sites/templates/coastal.js';
 import * as brokerage from '../sneak-sites/templates/brokerage.js';
@@ -54,29 +52,10 @@ async function renderTemplate(url, env, template, section) {
         .replace(/<meta name="robots" content="index, follow"\s*\/?>/i, '<meta name="robots" content="noindex">'));
 }
 
-async function demoAssistant(req, url, env) {
-    const site = {
-        id: 'showcase-site', site_key: siteKey, display_name: 'Sable & Tide Realty',
-        source_url: url.origin, domains: [url.hostname], scope_type: 'market', active_generation: 'showcase'
-    };
-    if (url.pathname === '/assistant/' + siteKey && req.method === 'GET') return assistantPage(site);
-    if (req.method !== 'POST' || req.headers.get('Origin') !== url.origin) return new Response(null, { status: 405 });
-    const input = await readMessage(req);
-    if (!input) return Response.json({ error: 'Enter a question of 600 characters or fewer.' }, { status: 400 });
-    if (/\b(?:sign[ -]?in|log[ -]?in|sign[ -]?up|password|magic link)\b/i.test(input.message)) {
-        return Response.json({ answer: 'On an activated website, buyers sign in with a secure email link. You can try saving homes in this demo without an account.', links: [{ label: 'Explore buyer tools', url: new URL('/buyers',url).href }] });
-    }
-    return Response.json(await answerQuestion({ DB: env.DB, SNEAK_SERVING_URL: url.origin }, site, input.message, input.previous));
-}
-
 export default {
     async fetch(req, env, ctx) {
         const url = new URL(req.url);
         const path = url.pathname.replace(/\/$/, '') || '/';
-        if (path === '/assistant/' + siteKey || path === '/assistant/' + siteKey + '/chat') {
-            return demoAssistant(req, url, env);
-        }
-
         // The public showroom has no production bindings and never accepts visitor leads.
         if (req.method === 'POST') {
             if (req.headers.get('Origin') !== url.origin) return new Response(null, { status: 403 });

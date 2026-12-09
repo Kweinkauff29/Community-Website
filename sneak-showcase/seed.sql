@@ -46,10 +46,3 @@ WHERE ListingKey IN ('SC101','SC102','SC103','SC104','SC105');
 
 INSERT OR IGNORE INTO sneak_account_entitlements (account_id,source,status,plan)
 VALUES ('showcase-account','manual','active','pro');
-INSERT OR IGNORE INTO sneak_assistant_sites (site_id,source_url,active_generation)
-VALUES ('showcase-site','https://sneak-idx-showcase.bonitaspringsrealtors.workers.dev','showcase');
-INSERT OR IGNORE INTO sneak_assistant_pages (site_id,generation,url,title,body)
-VALUES ('showcase-site','showcase','https://sneak-idx-showcase.bonitaspringsrealtors.workers.dev/contact','Contact Avery',
-'To contact Avery, open the demo inquiry form for property questions and showing requests. The demo simulates an inquiry without delivering a message.'),
-('showcase-site','showcase','https://sneak-idx-showcase.bonitaspringsrealtors.workers.dev/about-avery','Meet Avery Lane',
-'Avery Lane is the fictional Southwest Florida agent at Sable & Tide Realty. The sample site shows homes in Bonita Springs, Naples and Estero.');

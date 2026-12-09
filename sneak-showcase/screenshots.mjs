@@ -68,6 +68,7 @@ try {
     }
     await page.goto('https://portal-preview.example/member');
     await page.getByRole('heading', { name:'Your IDX workspace' }).waitFor();
+    await page.addStyleTag({ content: '[data-tab=assistant] { display: none; }' });
     await capture('workspace');
     await page.locator('[data-tab="listing-pages"]').click();
     await page.getByText('Daily views', { exact:true }).waitFor();

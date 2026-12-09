@@ -113,5 +113,4 @@ footer { color: #f8f5eb; background: var(--deep); padding: 2.4rem 0; }
   .city-grid,.template-grid,.property-feature,.foot { grid-template-columns: 1fr; }
   .section-head,.cta { align-items: start; flex-direction: column; }
   .home-search { padding: .45rem; }
-  #sneak-website-assistant { left: 12px; right: auto; }
 }

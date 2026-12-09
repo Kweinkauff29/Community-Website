@@ -2,7 +2,7 @@
 
 The public example at `https://sneak-idx-showcase.bonitaspringsrealtors.workers.dev/` uses the same IDX browser widgets, property page renderer, template renderers, and listing search code as the platform. The walkthrough lives at `/product`.
 
-The Worker binds only the dedicated `sneak-idx-showcase` database. The seed uses fictional listings, agents, and brokerage details. The demo accepts contact and property inquiry form submissions for practice without persisting or delivering them. Buyer accounts and email alerts are disabled on the public demo. The website assistant uses the platform UI, listing search, and seeded answers without a model binding. The scheduled job advances only the two fictional open-house records each week.
+The Worker binds only the dedicated `sneak-idx-showcase` database. The seed uses fictional listings, agents, and brokerage details. The demo accepts contact and property inquiry form submissions for practice without persisting or delivering them. Buyer accounts and email alerts are disabled on the public demo. The scheduled job advances only the two fictional open-house records each week.
 
 ## Publish changes
 
