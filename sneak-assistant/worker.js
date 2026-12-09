@@ -5,7 +5,7 @@ import { loadAssistantSite } from './site.js';
 const json = (data,status=200) => Response.json(data,{status,headers:{'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}});
 const escape = value => String(value).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('"','&quot;');
 
-function assistantPage(site) {
+export function assistantPage(site) {
     const name = escape(site.display_name || site.site_name);
     const allowed = new Set(site.domains.map(domain => 'https://' + domain));
     allowed.add(site.source_url);
@@ -31,7 +31,7 @@ function assistantPage(site) {
     }});
 }
 
-async function readMessage(req) {
+export async function readMessage(req) {
     const reader = req.body?.getReader();
     if (!reader) return null;
     let size = 0, raw = '';

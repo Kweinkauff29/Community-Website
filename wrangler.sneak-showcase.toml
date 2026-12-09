@@ -1,0 +1,23 @@
+name = "sneak-idx-showcase"
+main = "sneak-showcase/worker.js"
+compatibility_date = "2026-09-01"
+workers_dev = true
+
+[vars]
+SNEAK_ENV = "production"
+CONSUMER_AUTH_ENABLED = "false"
+EMAIL_ALERTS_ENABLED = "false"
+
+[assets]
+directory = ".wrangler/showcase-assets"
+binding = "ASSETS"
+run_worker_first = true
+
+[[d1_databases]]
+binding = "DB"
+database_name = "sneak-idx-showcase"
+database_id = "4dc828e5-d382-419a-ba52-978290690344"
+migrations_dir = "migrations"
+
+[triggers]
+crons = ["15 5 * * MON"]
