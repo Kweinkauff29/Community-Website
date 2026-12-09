@@ -20,14 +20,15 @@ WITH demo(key,address,city,zip,price,beds,baths,sqft,lat,lng,photo,remarks,agent
     ('SC102','24 Sandpiper Reach','Naples','34108',945000,3,2,2075,26.2544,-81.8071,'sandpiper','An open dining area and shaded terrace overlook garden landscaping. A first-floor primary suite offers easy access to the main living space.',1,'Sandpiper Reach'),
     ('SC103','35 Indigo Wren Lane','Estero','33928',675000,3,2,1835,26.4291,-81.8070,'indigo','Single-level home with a screened patio, updated kitchen, and flexible third bedroom that can double as a home office.',1,'Indigo Grove'),
     ('SC104','72 Copper Palm Court','Bonita Springs','34135',610000,3,2,1720,26.3520,-81.7677,'copper','An airy family room, wide front porch and two-car garage offer useful space inside and out.',0,'Copper Palm'),
-    ('SC105','90 Alder Bay Way','Naples','34110',795000,3,2,1950,26.2806,-81.7941,'copper','Sample three-bedroom residence with a shaded outdoor sitting area and room for a home office.',0,'Alder Bay')
+    ('SC105','90 Alder Bay Way','Naples','34110',795000,3,2,1950,26.2806,-81.7941,'copper','Sample three-bedroom residence with a shaded outdoor sitting area and room for a home office.',0,'Alder Bay'),
+    ('SC106','16 Mangrove Lantern Court','Fort Myers','33901',545000,3,2,1680,26.6284,-81.8705,'indigo','Fictional home with a shaded lanai, a flexible dining room and room for a home office.',0,'Mangrove Lantern')
 )
 INSERT OR IGNORE INTO sneak_listings
 (ListingKey,ListingId,UnparsedAddress,City,StateOrProvince,PostalCode,CountyOrParish,ListPrice,BedroomsTotal,
  BathroomsTotalInteger,BathroomsFull,LivingArea,Latitude,Longitude,PrimaryPhoto,PublicRemarks,ListAgentMlsId,ListAgentFullName,
  ListOfficeMlsId,ListOfficeName,SubdivisionName,StandardStatus,PropertyType,PropertySubType,YearBuilt,LotSizeAcres,
  ListingContractDate,ModificationTimestamp,StatusChangeTimestamp,OriginatingSystemName)
-SELECT key,key,address,city,'FL',zip,'Demo',price,beds,baths,baths,sqft,lat,lng,
+SELECT key,key,address,city,'FL',zip,CASE city WHEN 'Naples' THEN 'Collier' ELSE 'Lee' END,price,beds,baths,baths,sqft,lat,lng,
  'https://sneak-idx-showcase.bonitaspringsrealtors.workers.dev/showcase/' || photo || '.webp',
  remarks,CASE agent WHEN 1 THEN 'SHOWCASE-AGENT' ELSE 'SHOWCASE-PARTNER' END,
  CASE agent WHEN 1 THEN 'Avery Lane' ELSE 'Morgan Vale' END,
@@ -42,7 +43,9 @@ INSERT OR IGNORE INTO sneak_listing_pages (id,site_id,listing_key,slug,published
 VALUES ('showcase-property','showcase-site','SC101','18-juniper-quay',1);
 
 UPDATE sneak_listings SET InternetEntireListingDisplayYN=1, InternetAddressDisplayYN=1
-WHERE ListingKey IN ('SC101','SC102','SC103','SC104','SC105');
+WHERE ListingKey IN ('SC101','SC102','SC103','SC104','SC105','SC106');
+UPDATE sneak_listings SET CountyOrParish = CASE City WHEN 'Naples' THEN 'Collier' ELSE 'Lee' END
+WHERE ListingKey IN ('SC101','SC102','SC103','SC104','SC105','SC106');
 
 INSERT OR IGNORE INTO sneak_account_entitlements (account_id,source,status,plan)
 VALUES ('showcase-account','manual','active','pro');

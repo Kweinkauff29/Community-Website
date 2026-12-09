@@ -305,6 +305,9 @@
                 if (currentUrl.searchParams.has('location')) filters.location = currentUrl.searchParams.get('location');
                 if (currentUrl.searchParams.has('subdivision')) filters.subdivision = currentUrl.searchParams.get('subdivision');
                 if (currentUrl.searchParams.has('city')) filters.city = currentUrl.searchParams.get('city');
+                for (const key of ['county', 'zip', 'postalCode']) {
+                    if (currentUrl.searchParams.has(key)) filters[key] = currentUrl.searchParams.get(key);
+                }
                 if (currentUrl.searchParams.has('price')) filters.price = currentUrl.searchParams.get('price');
                 if (currentUrl.searchParams.has('minPrice') || currentUrl.searchParams.has('min_price')) {
                     filters.minPrice = currentUrl.searchParams.get('minPrice') || currentUrl.searchParams.get('min_price');
@@ -360,7 +363,7 @@
 
         // Construct iframe URL with signed session token and deterministic build version
         const separator = widgetPath.includes('?') ? '&' : '?';
-        const buildVersion = '2026.12.03.5';
+        const buildVersion = '2026.12.09.1';
         let iframeUrl = `${baseUrl}${widgetPath}${separator}site=${encodeURIComponent(siteKey)}&session=${encodeURIComponent(data.session)}&embed=true&v=${encodeURIComponent(buildVersion)}`;
         const contentHeight = widgetPath.startsWith(widgetRoot) && heightMode !== 'fill' && !isFixedHeight;
         if (contentHeight) iframeUrl += '&detail_flow=1';
@@ -377,6 +380,9 @@
             iframeUrl += `&ccor_list=${encodeURIComponent(deepListSlug)}`;
         }
         if (routeFilters.q) iframeUrl += '&q=' + encodeURIComponent(routeFilters.q);
+        for (const key of ['county', 'zip', 'postalCode']) {
+            if (routeFilters[key]) iframeUrl += '&' + key + '=' + encodeURIComponent(routeFilters[key]);
+        }
         if (routeFilters.location) {
             iframeUrl += `&location=${encodeURIComponent(routeFilters.location)}`;
         }

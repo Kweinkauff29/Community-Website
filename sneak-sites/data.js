@@ -5,7 +5,7 @@
  */
 
 import { evaluateServingDecision } from '../sneak-shared/entitlement.js';
-import { applyListingDisplayControls, buildTenantListingScope } from '../sneak-shared/idx-query.js';
+import { applyListingDisplayControls, buildListingTextFilter, buildTenantListingScope } from '../sneak-shared/idx-query.js';
 import { readWebsiteCustomization } from '../sneak-shared/website-customization.js';
 
 /**
@@ -160,9 +160,9 @@ export async function getFeaturedListings(db, site, limit = 6, {keys = [], query
         query += ` AND ListingKey IN (${keys.map(()=>'?').join(',')})`;
         params.push(...keys);
     } else if (search) {
-        query += ` AND (instr(lower(ListingId),lower(?)) > 0 OR instr(lower(City),lower(?)) > 0
-            OR (InternetAddressDisplayYN=1 AND instr(lower(UnparsedAddress),lower(?)) > 0))`;
-        params.push(search,search,search);
+        const filter = buildListingTextFilter(search, { partialListingId: true, scope });
+        query += ' AND ' + filter.clause;
+        params.push(...filter.binds);
     }
 
     query += ` ORDER BY ModificationTimestamp DESC LIMIT ?`;

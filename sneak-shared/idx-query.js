@@ -127,6 +127,70 @@ function streetAddressClause(address) {
     };
 }
 
+export const escapeLocationLike = value => value.replace(/[!%_]/g, '!$&');
+
+export function normalizeLocationText(value) {
+    return value.trim().replace(/\s+/g, ' ')
+        .replace(/(?:,\s*|\s+)(?:fl\.?|florida)$/i, '')
+        .replace(/\bft\.?\s+/gi, 'Fort ')
+        .replace(/\bcounty of\s+/i, '')
+        .trim().toLowerCase();
+}
+
+export const countyNameSQL = "replace(lower(trim(CountyOrParish)), ' county', '')";
+const zipSQL = "substr(trim(PostalCode), 1, 5)";
+
+export function buildListingTextFilter(value, { legacyLocation = false, partialListingId = false, scope } = {}) {
+    const q = value.trim();
+    const address = streetAddressSearch(q);
+    if (address) return streetAddressClause(address);
+
+    const place = normalizeLocationText(q);
+    const zip = place.match(/(?:^|[ ,])(\d{5})(?:-\d{4})?$/)?.[1];
+    if (zip) {
+        return {
+            clause: `(${zipSQL} = ? OR lower(ListingId) = lower(?) OR lower(ListingKey) = lower(?))`,
+            binds: [zip, q, q]
+        };
+    }
+    if (/\bcounty$/i.test(place) || /^county of\s/i.test(q)) {
+        const [city, county] = place.split(',').map(part => part.trim().replace(/\s+county$/, ''));
+        return county
+            ? { clause: `(${countyNameSQL} = ? AND LOWER(TRIM(City)) = ?)`, binds: [county, city] }
+            : { clause: countyNameSQL + ' = ?', binds: [city] };
+    }
+
+    const parts = place.split(',').map(part => part.trim()).filter(Boolean);
+    const name = parts[0] || place;
+    const city = parts[1];
+    const like = '%' + escapeLocationLike(name) + '%';
+    if (city) {
+        return {
+            clause: "(LOWER(SubdivisionName) LIKE ? ESCAPE '!' AND LOWER(TRIM(City)) = ?)",
+            binds: [like, city]
+        };
+    }
+
+    const cityMatch = legacyLocation ? 'LOWER(City) = LOWER(?)' : "LOWER(City) LIKE ? ESCAPE '!'";
+    const addressMatch = "(InternetAddressDisplayYN = 1 AND LOWER(UnparsedAddress) LIKE ? ESCAPE '!')";
+    const agentMatch = "(LOWER(ListAgentFullName) LIKE ? ESCAPE '!' OR LOWER(ListAgentMlsId) = ?)";
+    const listId = partialListingId ? "LOWER(ListingId) LIKE ? ESCAPE '!'" : "LOWER(ListingId) = LOWER(?)";
+    const flexible = `(${cityMatch} OR LOWER(SubdivisionName) LIKE ? ESCAPE '!' OR ${countyNameSQL} = ?
+            OR ${addressMatch} OR LOWER(ListingKey) = LOWER(?) OR ${listId} OR ${agentMatch})`;
+    const flexibleBinds = [legacyLocation ? name : like, like, name, like, q, partialListingId ? like : q, like, q.toLowerCase()];
+    if (!scope) return {clause:flexible, binds:flexibleBinds};
+
+    // An exact feed city or county takes precedence over incidental address or agent-name matches.
+    const isNamedArea = `(LOWER(TRIM(City)) = ? OR ${countyNameSQL} = ?)`;
+    return {
+        clause: `(${isNamedArea} OR (${flexible} AND NOT EXISTS (
+            SELECT 1 FROM sneak_listings WHERE ${scope.clause} AND InternetEntireListingDisplayYN = 1
+              AND StandardStatus IN ('Active', 'Active Under Contract', 'Pending') AND ${isNamedArea}
+        )))`,
+        binds: [name, name, ...flexibleBinds, ...scope.binds, name, name]
+    };
+}
+
 /**
  * Shared filter helper that compiles parameterized SQL query filters
  * for /idx/v1/search, /idx/v1/map, and Alert Worker saved search matching.
@@ -294,14 +358,14 @@ export function buildCommonListingFilters(params, site) {
 
     // 7. County Filtering
     if (county) {
-        whereClauses.push("LOWER(CountyOrParish) = LOWER(?)");
-        bindValues.push(county);
+        whereClauses.push(countyNameSQL + " = ?");
+        bindValues.push(normalizeLocationText(county).replace(/\s+county$/, ""));
     }
 
     // 8. Postal Code Filtering
     if (postalCode) {
-        whereClauses.push("PostalCode = ?");
-        bindValues.push(postalCode);
+        whereClauses.push(zipSQL + " = ?");
+        bindValues.push(postalCode.split("-")[0]);
     }
 
     // 9. Subdivision Filtering
@@ -314,21 +378,10 @@ export function buildCommonListingFilters(params, site) {
         bindValues.push(`%${cleanSub.toLowerCase()}%`);
     }
 
-    // 9b. Flexible Location Filtering (if location parameter is supplied without specific city/subdivision)
-    if (location && !city && !subdivision) {
-        let cleanLoc = location.replace(/,\s*(fl|florida)$/i, '').trim();
-        if (cleanLoc.includes(',')) {
-            cleanLoc = cleanLoc.split(',')[0].trim();
-        }
-        const address = streetAddressSearch(location);
-        if (address) {
-            const lookup = streetAddressClause(address);
-            whereClauses.push(lookup.clause);
-            bindValues.push(...lookup.binds);
-        } else {
-            whereClauses.push("(LOWER(City) = LOWER(?) OR LOWER(SubdivisionName) LIKE ? OR PostalCode = ? OR (InternetAddressDisplayYN = 1 AND LOWER(UnparsedAddress) LIKE ?))");
-            bindValues.push(cleanLoc, `%${cleanLoc.toLowerCase()}%`, cleanLoc, `%${cleanLoc.toLowerCase()}%`);
-        }
+    if (location && !city && !subdivision && !q) {
+        const lookup = buildListingTextFilter(location, { legacyLocation: true, scope });
+        whereClauses.push(lookup.clause);
+        bindValues.push(...lookup.binds);
     }
 
     // 10. Price Range
@@ -415,18 +468,10 @@ export function buildCommonListingFilters(params, site) {
         bindValues.push(zoning);
     }
 
-    // 16. Unified Text Search
     if (q) {
-        const address = streetAddressSearch(q);
-        if (address) {
-            const lookup = streetAddressClause(address);
-            whereClauses.push(lookup.clause);
-            bindValues.push(...lookup.binds);
-        } else {
-            whereClauses.push("(ListingKey = ? OR ListingId = ? OR PostalCode = ? OR (InternetAddressDisplayYN = 1 AND LOWER(UnparsedAddress) LIKE ?) OR LOWER(City) LIKE ? OR LOWER(SubdivisionName) LIKE ? OR LOWER(ListAgentFullName) LIKE ? OR LOWER(ListAgentMlsId) = ?)");
-            const likeQ = `%${q.toLowerCase()}%`;
-            bindValues.push(q, q, q, likeQ, likeQ, likeQ, likeQ, q.toLowerCase());
-        }
+        const lookup = buildListingTextFilter(q, {scope});
+        whereClauses.push(lookup.clause);
+        bindValues.push(...lookup.binds);
     }
 
     // 17. Spatial Filtering: Polygon Mode vs. Radius Mode vs. Viewport Bounding Box Mode

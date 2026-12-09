@@ -60,7 +60,7 @@ ${previewToken ? '<div class="preview-banner">PREVIEW MODE · Hosted website pre
 function searchForm(base, className = '') {
     return `<form class="home-search ${className}" action="${esc(base + '/search')}" method="get" role="search">
 <label for="home-query">City, neighborhood, ZIP, address, or MLS number</label>
-<div class="search-input"><input id="home-query" name="q" type="search" placeholder="Where are you looking?"><button class="button" type="submit">Search homes</button></div></form>`;
+<div class="search-input"><input id="home-query" name="q" type="search" placeholder="City, county, ZIP, address, or MLS number"><button class="button" type="submit">Search homes</button></div></form>`;
 }
 
 function hero(kind, config, base, showCommunities) {
@@ -229,11 +229,10 @@ export function renderTemplate(kind, page, options) {
         case '/search': {
             const embed = servingOrigin + '/embed.js';
             const fallback = new URLSearchParams();
-            for (const key of ['city', 'location', 'minPrice', 'maxPrice', 'beds', 'propertyType', 'propertySubType', 'ccor_listing']) {
+            for (const key of ['q', 'city', 'location', 'subdivision', 'county', 'zip', 'postalCode', 'price', 'minPrice', 'maxPrice', 'beds', 'baths', 'propertyType', 'propertySubType', 'ccor_listing']) {
                 const value = searchParams?.get(key);
                 if (value) fallback.set(key, value);
             }
-            if (!fallback.has('location') && searchParams?.get('q')) fallback.set('location', searchParams.get('q'));
             const portal = servingOrigin + '/portal/' + encodeURIComponent(site.site_key) + (fallback.size ? '?' + fallback : '');
             const search = previewToken && servingOrigin
                 ? `<p>Open your secure property search to view results for this preview.</p>${link('', portal, 'Open property search', 'button')}`

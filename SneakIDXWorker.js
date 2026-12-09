@@ -17,7 +17,10 @@ import {
     isListingIdxEligible,
     applyListingDisplayControls,
     buildCommonListingFilters,
-    buildListingOrderClause
+    buildListingOrderClause,
+    countyNameSQL,
+    escapeLocationLike,
+    normalizeLocationText
 } from './sneak-shared/idx-query.js';
 import { renderPropertyPage } from './sneak-shared/property-page.js';
 import { publicListingPage, publishedListingLinks } from './sneak-shared/listing-pages.js';
@@ -27,7 +30,7 @@ import { notifyOwner } from './sneak-shared/notify-owner.js';
 import { buyerPortalPath, matchBuyerPortal } from './sneak-shared/buyer-routes.js';
 import { isAccountEntitled } from './sneak-shared/entitlement.js';
 
-export const SNEAK_IDX_BUILD = '2026.12.03.5';
+export const SNEAK_IDX_BUILD = '2026.12.09.1';
 
 function capabilityEnabled(value, defaultValue = true) {
     if (value === undefined || value === null || value === '') return defaultValue;
@@ -426,7 +429,7 @@ export async function handleHostedPortal(req, env, routeSiteKey) {
     if(url.searchParams.get('auth_code'))frame.searchParams.set('auth_code',url.searchParams.get('auth_code'));
     if(url.searchParams.get('ccor_listing'))frame.searchParams.set('ccor_listing',url.searchParams.get('ccor_listing'));
     if(url.searchParams.get('signin')==='1')frame.searchParams.set('signin','1');
-    for (const param of ['city','location','minPrice','maxPrice','beds','propertyType','propertySubType']) {
+    for (const param of ['q','city','location','subdivision','county','zip','postalCode','price','minPrice','maxPrice','beds','baths','propertyType','propertySubType']) {
         const value = url.searchParams.get(param);
         if (value && value.length <= 120) frame.searchParams.set(param,value);
     }
@@ -919,7 +922,7 @@ async function handleGetConfig(url, site, branding, env, allowedOrigin) {
  * Auto-suggest endpoint for cities and subdivisions in Southwest Florida (Quick Search)
  */
 async function handleLocations(url, site, env, allowedOrigin) {
-    const q = (url.searchParams.get('q') || '').trim();
+    const q = (url.searchParams.get('q') || '').trim().slice(0, 120);
 
     // Curated recommended searches when query is empty (Screenshot 1)
     const RECOMMENDED_SEARCHES = [
@@ -939,61 +942,47 @@ async function handleLocations(url, site, env, allowedOrigin) {
         }, 200, allowedOrigin, 'public, max-age=600, s-maxage=1800');
     }
 
-    if (!env.DB) {
-        return jsonResponse({ query: q, recommended: RECOMMENDED_SEARCHES, cities: [], subdivisions: [] }, 200, allowedOrigin);
-    }
+    const scope = buildTenantListingScope(site);
+    if (!scope.valid) return jsonResponse({ error: 'InvalidTenantScope' }, 403, allowedOrigin);
+    const definitions = [
+        { group: 'cities', type: 'city', field: 'trim(City)', normalized: 'lower(trim(City))', detail: 'MAX(StateOrProvince)', limit: 8 },
+        { group: 'counties', type: 'county', field: 'trim(CountyOrParish)', normalized: countyNameSQL, detail: 'MAX(StateOrProvince)', limit: 6 },
+        { group: 'postalCodes', type: 'zip', field: 'substr(trim(PostalCode), 1, 5)', normalized: 'substr(trim(PostalCode), 1, 5)', detail: 'NULL', limit: 6 },
+        { group: 'subdivisions', type: 'subdivision', field: 'trim(SubdivisionName)', normalized: 'lower(trim(SubdivisionName))', detail: 'MAX(City)', limit: 8 }
+    ];
 
+    const normalized = normalizeLocationText(q);
+    const term = normalized.replace(/\s+county$/, '').split(',')[0].trim();
+    if (!term) return jsonResponse({query:q}, 200, allowedOrigin, 'private, no-store');
+    const isCounty = /\bcounty$/i.test(normalized) || /^county of\s/i.test(q);
+    const numeric = /^\d/.test(term);
+    const matches = definitions.filter(row => numeric ? row.type === 'zip' : row.type !== 'zip' && (!isCounty || row.type === 'county'));
     try {
-        const queryTerm = q.toLowerCase();
-        const likePrefix = `${queryTerm}%`;
-        const likeContains = `%${queryTerm}%`;
+        const statements = matches.map(({field, normalized, detail, limit, type}) => {
+            const target = type === 'county' ? term.replace(/\s+(?:c|co|cou|coun|count|county)$/, '')
+                : type === 'zip' ? term.replace(/^(\d{5})-\d{0,4}$/, '$1') : term;
+            const escaped = escapeLocationLike(target);
+            return env.DB.prepare(`
+            SELECT MIN(${field}) AS name, ${detail} AS detail
+            FROM sneak_listings
+            WHERE InternetEntireListingDisplayYN = 1
+              AND StandardStatus IN ('Active', 'Active Under Contract', 'Pending')
+              AND ${scope.clause} AND ${field} <> '' AND ${normalized} LIKE ? ESCAPE '!'
+            GROUP BY ${normalized}
+            ORDER BY CASE WHEN ${normalized} = ? THEN 0 WHEN ${normalized} LIKE ? ESCAPE '!' THEN 1 ELSE 2 END, name
+            LIMIT ?
+            `).bind(...scope.binds, numeric ? escaped + '%' : '%' + escaped + '%', target, escaped + '%', limit);
+        });
 
-        // 1. Fetch distinct matching cities
-        const cityRows = await env.DB.prepare(`
-            SELECT DISTINCT City 
-            FROM sneak_listings 
-            WHERE City IS NOT NULL AND City != '' 
-              AND (LOWER(City) LIKE ? OR LOWER(City) LIKE ?)
-            ORDER BY 
-              CASE WHEN LOWER(City) LIKE ? THEN 0 ELSE 1 END,
-              City ASC 
-            LIMIT 10
-        `).bind(likePrefix, likeContains, likePrefix).all();
-
-        const cities = (cityRows.results || []).map(r => ({
-            name: r.City,
-            label: `${r.City}, FL`,
-            type: 'city'
-        }));
-
-        // 2. Fetch distinct matching subdivisions
-        const subRows = await env.DB.prepare(`
-            SELECT DISTINCT SubdivisionName, City 
-            FROM sneak_listings 
-            WHERE SubdivisionName IS NOT NULL AND SubdivisionName != '' 
-              AND (LOWER(SubdivisionName) LIKE ? OR LOWER(SubdivisionName) LIKE ?)
-            ORDER BY 
-              CASE WHEN LOWER(SubdivisionName) LIKE ? THEN 0 ELSE 1 END,
-              SubdivisionName ASC 
-            LIMIT 25
-        `).bind(likePrefix, likeContains, likePrefix).all();
-
-        const subdivisions = (subRows.results || []).map(r => ({
-            name: r.SubdivisionName,
-            city: r.City || '',
-            label: r.City ? `${r.SubdivisionName}, ${r.City}, FL` : `${r.SubdivisionName}, FL`,
-            type: 'subdivision'
-        }));
-
-        return jsonResponse({
-            query: q,
-            recommended: RECOMMENDED_SEARCHES,
-            cities,
-            subdivisions
-        }, 200, allowedOrigin, 'public, max-age=300, s-maxage=600');
+        const results = statements.length ? await env.DB.batch(statements) : [];
+        const groups = Object.fromEntries(matches.map(({group,type}, i) => [group, results[i].results.map(({name,detail}) => {
+            const value = type === 'county' && !/\bcounty$/i.test(name) ? name + ' County' : name;
+            return {name:value, label:[value, detail].filter(Boolean).join(', '), type};
+        })]));
+        return jsonResponse({ query:q, cities:[], counties:[], postalCodes:[], subdivisions:[], ...groups }, 200, allowedOrigin, 'private, no-store');
     } catch (err) {
         console.error('Error fetching locations:', err);
-        return jsonResponse({ query: q, recommended: RECOMMENDED_SEARCHES, cities: [], subdivisions: [], error: err.message }, 500, allowedOrigin);
+        return jsonResponse({ query:q, error:'LocationSearchUnavailable' }, 500, allowedOrigin);
     }
 }
 

@@ -42,7 +42,8 @@
       max-width: none;
       margin: 0 auto;
       background: #ffffff;
-      padding: 24px 22px 20px;
+      --qs-inline-padding: 22px;
+      padding: 24px var(--qs-inline-padding) 20px;
       border-radius: 4px;
       border: 1px solid #d1d5db;
       box-shadow: 0 1px 3px rgba(0, 0, 0, 0.04);
@@ -63,7 +64,6 @@
 
     /* Search input row */
     .qs-search-wrapper {
-      position: relative;
       margin-bottom: 14px;
       width: 100%;
     }
@@ -135,8 +135,7 @@
     .qs-dropdown {
       position: absolute;
       top: calc(100% + 4px);
-      left: 0;
-      right: 0;
+      inset-inline: var(--qs-inline-padding);
       background: #ffffff;
       border: 1px solid #cbd5e1;
       border-radius: 4px;
@@ -434,7 +433,7 @@
       #bedsPopover { left: auto; right: 0; }
     }
     @media (max-width: 540px) {
-      .qs-container { padding: 18px 14px; }
+      .qs-container { --qs-inline-padding: 14px; padding: 18px var(--qs-inline-padding); }
       .qs-filters-row { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
       .qs-input, .qs-input::placeholder { font-size: 16px; }
     }
@@ -451,8 +450,8 @@
           type="text" 
           id="qsInput" 
           class="qs-input" 
-          placeholder="Type a city, subdivision, zip, address, or listing #" 
-          aria-label="City, subdivision, ZIP, address, or listing number"
+          placeholder="City, county, ZIP, subdivision, address, or MLS number"
+          aria-label="City, county, ZIP, subdivision, address, or MLS number"
           autocomplete="off"
           spellcheck="false"
         >
@@ -584,8 +583,7 @@
       }
 
       // Configurable redirect target URL
-      // Defaults to http://ursulaweinkauff.com/quick-search or /quick-search
-      let REDIRECT_URL = urlParams.get('redirect_url') || urlParams.get('redirect') || '/quick-search';
+      const REDIRECT_URL = urlParams.get('redirect_url') || urlParams.get('redirect');
 
       // Determine API Host Base
       let API_BASE = urlParams.get('api');
@@ -599,10 +597,7 @@
 
       // State Management
       const state = {
-        query: '',
-        location: '',
-        city: '',
-        subdivision: '',
+        selectedLocation: null,
         minPrice: '',
         maxPrice: '',
         beds: '',
@@ -852,10 +847,6 @@
       }
 
       async function showSuggestions(query) {
-        if (/^\d/.test(query)) {
-          closeAllPopovers();
-          return;
-        }
         const generation = ++suggestionGeneration;
         const data = await fetchLocations(query);
         if (generation !== suggestionGeneration) return;
@@ -867,50 +858,25 @@
         currentItems = [];
         highlightedIndex = -1;
 
-        if (isFallbackRecommended || (!data.cities?.length && !data.subdivisions?.length)) {
-          const recommended = data.recommended || RECOMMENDED_SEARCHES;
-          if (recommended && recommended.length) {
-            const titleEl = document.createElement('div');
-            titleEl.className = 'qs-section-title';
-            titleEl.textContent = 'RECOMMENDED SEARCHES';
-            dropdownEl.appendChild(titleEl);
-
-            recommended.forEach(item => {
-              const row = createItemRow(item);
-              dropdownEl.appendChild(row);
-              currentItems.push(item);
-            });
-          } else {
-            dropdownEl.innerHTML = '<div style="padding:16px;text-align:center;color:#94a3b8;font-size:0.88rem;">No locations found. Press Search to query anyway.</div>';
+        const groups = isFallbackRecommended
+          ? [['Recommended searches', data.recommended || RECOMMENDED_SEARCHES]]
+          : [['Cities', data.cities], ['Counties', data.counties], ['ZIP codes', data.postalCodes], ['Subdivisions', data.subdivisions]];
+        for (const [label, items] of groups) {
+          if (!items?.length) continue;
+          const title = document.createElement('div');
+          title.className = 'qs-section-title';
+          title.textContent = label;
+          dropdownEl.append(title);
+          for (const item of items) {
+            dropdownEl.append(createItemRow(item));
+            currentItems.push(item);
           }
-        } else {
-          // 1. Cities
-          if (data.cities && data.cities.length) {
-            const cityTitle = document.createElement('div');
-            cityTitle.className = 'qs-section-title';
-            cityTitle.textContent = 'CITY';
-            dropdownEl.appendChild(cityTitle);
-
-            data.cities.forEach(item => {
-              const row = createItemRow(item);
-              dropdownEl.appendChild(row);
-              currentItems.push(item);
-            });
-          }
-
-          // 2. Subdivisions
-          if (data.subdivisions && data.subdivisions.length) {
-            const subTitle = document.createElement('div');
-            subTitle.className = 'qs-section-title';
-            subTitle.textContent = 'SUBDIVISION';
-            dropdownEl.appendChild(subTitle);
-
-            data.subdivisions.forEach(item => {
-              const row = createItemRow(item);
-              dropdownEl.appendChild(row);
-              currentItems.push(item);
-            });
-          }
+        }
+        if (!currentItems.length) {
+          const hint = document.createElement('div');
+          hint.className = 'qs-section-title';
+          hint.textContent = 'Press Search to look for this location, address, or MLS number.';
+          dropdownEl.append(hint);
         }
 
         dropdownEl.classList.add('show');
@@ -921,10 +887,12 @@
       function createItemRow(item) {
         const row = document.createElement('div');
         row.className = 'qs-item';
-        row.innerHTML = `
-          <span>${item.label || item.name}</span>
-          <span class="qs-item-badge">${item.type === 'city' ? 'City' : 'Subdivision'}</span>
-        `;
+        const label = document.createElement('span');
+        label.textContent = item.label || item.name;
+        const badge = document.createElement('span');
+        badge.className = 'qs-item-badge';
+        badge.textContent = {city:'City', county:'County', zip:'ZIP code', subdivision:'Subdivision'}[item.type];
+        row.append(label, badge);
         row.addEventListener('click', () => {
           selectItem(item);
         });
@@ -934,22 +902,8 @@
       function selectItem(item) {
         suggestionGeneration++;
         clearTimeout(debounceTimer);
-        if (item.type === 'subdivision') {
-          state.subdivision = item.name;
-          state.city = ''; // Do NOT constrain by city so multi-jurisdiction subdivision listings match
-          state.location = item.name;
-          inputEl.value = item.name;
-        } else if (item.type === 'city') {
-          state.city = item.name;
-          state.subdivision = '';
-          state.location = item.name;
-          inputEl.value = item.name.includes(',') ? item.name : `${item.name}, FL`;
-        } else {
-          state.city = '';
-          state.subdivision = '';
-          state.location = item.name || '';
-          inputEl.value = item.label || item.name || '';
-        }
+        state.selectedLocation = item;
+        inputEl.value = item.type === 'zip' ? item.name : item.label || item.name;
         dropdownEl.classList.remove('show');
         wrapperEl.classList.remove('qs-dropdown-open');
         reportHeight();
@@ -984,13 +938,7 @@
         clearTimeout(debounceTimer);
         suggestionGeneration++;
         const q = inputEl.value.trim();
-        state.location = q;
-        state.city = '';
-        state.subdivision = '';
-        if (/^\d/.test(q)) {
-          closeAllPopovers();
-          return;
-        }
+        state.selectedLocation = null;
 
         debounceTimer = setTimeout(async () => {
           if (!q) {
@@ -1054,28 +1002,12 @@
         const rawLoc = inputEl.value.trim();
         const params = new URLSearchParams();
 
-        // 1. Location / Subdivision / City
-        // Priority 1: Explicit Subdivision selection
-        if (state.subdivision) {
-          params.set('subdivision', state.subdivision);
-          params.set('location', state.subdivision);
-        } 
-        // Priority 2: Explicit City selection
-        else if (state.city) {
-          params.set('city', state.city);
-          params.set('location', state.city);
-        } 
-        // Priority 3: Raw free-text location
-        else if (rawLoc) {
-          let clean = rawLoc.replace(/,\s*(fl|florida)$/i, '').trim();
-          if (!/^\d/.test(clean) && clean.includes(',')) {
-            // E.g. "Pelican Landing, Bonita Springs" -> primary token is subdivision
-            const parts = clean.split(',').map(s => s.trim());
-            params.set('subdivision', parts[0]);
-            params.set('location', parts[0]);
-          } else {
-            params.set('location', clean);
-          }
+        const selected = state.selectedLocation;
+        if (selected?.type === 'subdivision' || selected?.type === 'city') {
+          params.set(selected.type, selected.name);
+          params.set('location', selected.name);
+        } else if (rawLoc) {
+          params.set('q', selected?.name || rawLoc);
         }
 
         // 2. Price
@@ -1103,8 +1035,11 @@
 
         // Target URL Assembly
         const hostPage = urlParams.get('host_page') || document.referrer || window.location.href;
-        const destination = new URL(REDIRECT_URL, hostPage);
+        const destination = REDIRECT_URL
+          ? new URL(REDIRECT_URL, hostPage)
+          : new URL('/portal?site=' + encodeURIComponent(SITE_KEY), window.location.origin);
         if (!['http:', 'https:'].includes(destination.protocol)) return;
+        for (const key of ['q', 'location', 'city', 'subdivision', 'county', 'zip', 'postalCode']) destination.searchParams.delete(key);
         for (const [key, value] of params) destination.searchParams.set(key, value);
         const finalUrl = destination.href;
 

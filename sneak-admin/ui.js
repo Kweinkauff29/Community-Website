@@ -882,7 +882,7 @@ export function renderAdminHtml(env = {}) {
                         </div>
                         <div class="form-group" id="adminRedirectGroup" style="margin:0; display:none;">
                             <label style="font-weight:600; color:var(--text-main);">Target Search Redirect URL</label>
-                            <input type="text" id="adminRedirectUrl" class="form-control" value="\${escapeHtml(site.embed?.searchRedirectUrl || '/quick-search')}" placeholder="https://your-website.com/quick-search" oninput="updateAdminSnippet('\${escapeHtml(site.site_key)}')">
+                            <input type="text" id="adminRedirectUrl" class="form-control" value="\${escapeHtml(site.embed?.searchRedirectUrl || '')}" placeholder="https://your-website.com/quick-search" oninput="updateAdminSnippet('\${escapeHtml(site.site_key)}')">
                             <p style="font-size:0.75rem; color:var(--text-muted); margin:6px 0 0 0;">Destination search page where queries redirect with filtered parameters.</p>
                         </div>
                     </div>
@@ -940,7 +940,7 @@ export function renderAdminHtml(env = {}) {
             search_bar: {
                 id: 'sneak-idx-quick-search',
                 name: 'Quick Search Bar',
-                desc: 'Autocomplete search bar with city/subdivision suggestions, price/beds/baths filters, custom headline, and URL redirection.',
+                desc: 'Autocomplete search bar with city, county, ZIP and subdivision suggestions, price/beds/baths filters, custom headline, and URL redirection.',
                 attrs: 'data-widget="quick-search"'
             }
         };

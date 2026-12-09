@@ -732,8 +732,8 @@ export function renderMemberUI() {
 
                         <div class="form-group" id="builderRedirectGroup" style="display:none; margin-bottom:20px;">
                             <label class="form-label" for="builderRedirect">Search results page URL</label>
-                            <input type="text" id="builderRedirect" class="form-control" value="/quick-search" oninput="updateCustomEmbedCode()">
-                            <small>Use a page containing your Full Search & Map widget. Search filters are carried to that page.</small>
+                            <input type="text" id="builderRedirect" class="form-control" placeholder="/quick-search" oninput="updateCustomEmbedCode()">
+                            <small>Keep the hosted results page or enter the URL of a page with your Full Search &amp; Map widget.</small>
                         </div>
                         <h4 style="margin: 0 0 8px 0; font-size: 0.95rem; color: var(--text);">Generated HTML Embed Snippet</h4>
                         <div class="code-box" id="customGeneratedSnippet">Loading snippet...</div>
@@ -1155,11 +1155,13 @@ export function renderMemberUI() {
                 divAttrs += ' data-layout="grid"';
             }
             if (wType === 'quick-search') {
-                const redirect = document.getElementById('builderRedirect').value.trim() || '/quick-search';
+                const redirect = document.getElementById('builderRedirect').value.trim();
                 dataAttrs = dataAttrs.replace('data-widget="search"', 'data-widget="quick-search"');
                 divAttrs = divAttrs.replace('data-widget="search"', 'data-widget="quick-search"');
-                dataAttrs += ' data-redirect-url="' + escapeHtml(redirect) + '"';
-                divAttrs += ' data-redirect-url="' + escapeHtml(redirect) + '"';
+                if (redirect) {
+                    dataAttrs += ' data-redirect-url="' + escapeHtml(redirect) + '"';
+                    divAttrs += ' data-redirect-url="' + escapeHtml(redirect) + '"';
+                }
             }
             if (wType === 'featured') {
                 dataAttrs += ' data-featured="true"';

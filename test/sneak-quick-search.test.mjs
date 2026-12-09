@@ -96,6 +96,42 @@ test('SNEAK QUICK SEARCH & LOCATION ROUTING SUITE', async (t) => {
         }
     });
 
+    await t.test('Location search resolves feed cities, ZIP+4, counties, subdivisions and MLS numbers', () => {
+        const db = new DatabaseSync(':memory:');
+        try {
+            db.exec(`
+                CREATE TABLE sneak_listings (ListingKey TEXT, ListingId TEXT, City TEXT, CountyOrParish TEXT, PostalCode TEXT,
+                    SubdivisionName TEXT, UnparsedAddress TEXT, ListAgentMlsId TEXT, ListAgentFullName TEXT,
+                    InternetEntireListingDisplayYN INTEGER, InternetAddressDisplayYN INTEGER, StandardStatus TEXT,
+                    PropertyType TEXT);
+                INSERT INTO sneak_listings VALUES
+                    ('fort', 'MLS1234', 'FORT MYERS', 'Lee', '33901-1234', 'River District', '', 'A', '', 1, 1, 'Active', 'Residential'),
+                    ('other-city', 'MLS5677', 'NORTH FORT MYERS', 'Lee', '33903', '', '1 Miami Road', 'A', '', 1, 1, 'Active', 'Residential'),
+                    ('lehigh', 'MLS5678', 'LEHIGH ACRES', 'Lee County', '33936', 'Lake View', '', 'A', '', 1, 1, 'Active', 'Residential'),
+                    ('naples', 'MLS9999', 'NAPLES', 'Collier', '34108', 'Lake View', '1 Lee County Road', 'B', '', 1, 1, 'Active', 'Residential'),
+                    ('hidden', 'MLS0000', 'FORT MYERS', 'Lee', '33901', '', '', 'A', '', 0, 1, 'Active', 'Residential');
+            `);
+            const find = params => {
+                const filter = buildCommonListingFilters(params, mockSite);
+                return db.prepare('SELECT ListingKey FROM sneak_listings ' + filter.whereSQL + ' ORDER BY ListingKey')
+                    .all(...filter.bindValues).map(row => row.ListingKey);
+            };
+            for (const [input, expected] of [
+                ['Fort Myers', ['fort']], ['  Ft.  Myers, FL ', ['fort']], ['Lehigh Acres, Florida', ['lehigh']],
+                ['33901', ['fort']], ['33901-1234', ['fort']], ['Fort Myers, FL 33901', ['fort']],
+                ['Lee County', ['fort', 'lehigh', 'other-city']], ['County of Lee', ['fort', 'lehigh', 'other-city']],
+                ['Fort Myers, Lee County', ['fort']], ['Lake View, Lehigh Acres, FL', ['lehigh']],
+                ['North Fort Myers', ['other-city']], ['mls1234', ['fort']], ['%', []]
+            ]) {
+                assert.deepEqual(find({q:input}), expected, input);
+                assert.deepEqual(find({location:input}), expected, input);
+            }
+            assert.deepEqual(find({county:'Lee County', postalCode:'33936'}), ['lehigh']);
+        } finally {
+            db.close();
+        }
+    });
+
     await t.test('Foreclosure filter is explicit and survives restoring a saved search', () => {
         const ordinarySearch = buildCommonListingFilters(new URLSearchParams(), mockSite);
         const foreclosureSearch = buildCommonListingFilters(new URLSearchParams('foreclosure=1'), mockSite);
@@ -153,8 +189,8 @@ test('SNEAK QUICK SEARCH & LOCATION ROUTING SUITE', async (t) => {
         assert.ok(quickSearchHtml.includes('urlParams.get(\'heading\')'), 'Quick search must allow agent custom heading');
 
         // Input placeholder and caret
-        assert.ok(quickSearchHtml.includes('Type a city, subdivision, zip, address, or listing #'), 'Must have correct placeholder');
-        assert.ok(quickSearchHtml.includes('RECOMMENDED SEARCHES'), 'Must render RECOMMENDED SEARCHES section');
+        assert.ok(quickSearchHtml.includes('City, county, ZIP, subdivision, address, or MLS number'), 'Must have correct placeholder');
+        assert.ok(quickSearchHtml.includes('Recommended searches'), 'Must render RECOMMENDED SEARCHES section');
 
         // Filter buttons
         assert.ok(quickSearchHtml.includes('id="priceBtn"'), 'Must have Price filter button');
@@ -163,8 +199,8 @@ test('SNEAK QUICK SEARCH & LOCATION ROUTING SUITE', async (t) => {
         assert.ok(quickSearchHtml.includes('id="searchSubmitBtn"'), 'Must have Search submit button');
 
         // Redirect logic: Priority 1 is subdivision
-        assert.ok(quickSearchHtml.includes('http://ursulaweinkauff.com/quick-search'), 'Must default redirect to http://ursulaweinkauff.com/quick-search');
-        assert.ok(quickSearchHtml.includes('params.set(\'subdivision\', state.subdivision)'), 'Redirect must serialize subdivision with priority');
+        assert.ok(quickSearchHtml.includes("new URL('/portal?site='"), 'Must default to a results page for this IDX site');
+        assert.ok(quickSearchHtml.includes('params.set(selected.type, selected.name)'), 'Redirect must serialize a selected geographic filter');
         assert.ok(quickSearchHtml.includes('params.set(\'location\''), 'Redirect must serialize location');
         assert.ok(quickSearchHtml.includes('isOverlay: Boolean(isOverlay)'), 'Must report isOverlay flag in SNEAK_RESIZE');
     });

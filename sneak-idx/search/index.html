@@ -233,6 +233,13 @@
       flex-wrap: wrap;
     }
 
+    .listing-search-form { display:flex; align-items:stretch; gap:6px; flex:1 1 320px; min-width:0; }
+    .listing-search-form .search-input-wrap { min-width:0; }
+    .listing-search-form [type="submit"] {
+      flex:none; border:1px solid var(--accent); border-radius:10px; padding:0 12px;
+      background:var(--accent); color:#fff; font:inherit; font-size:.88rem; font-weight:650; cursor:pointer;
+    }
+
     .search-input-wrap {
       position: relative;
       flex: 1 1 320px;
@@ -3159,7 +3166,7 @@
   </style>
 </head>
 
-<body data-ui-build="2026.12.03.5">
+<body data-ui-build="2026.12.09.1">
 
   <!-- Loading Overlay -->
   <div class="loading-overlay" id="loadingOverlay" style="display:none">
@@ -3197,11 +3204,14 @@
       
       <!-- Top Row: Unified Search + Property Category Navigation -->
       <div class="filters-row-primary">
-        <div class="search-input-wrap">
-          <i class="fas fa-search search-icon"></i>
-          <input type="text" id="searchInput" aria-label="Search by address, city, ZIP code, subdivision, or MLS number" placeholder="City, ZIP, address, or MLS number">
-          <button class="search-clear-btn" id="searchClearBtn">&times;</button>
-        </div>
+        <form class="listing-search-form" id="listingSearchForm" role="search">
+          <div class="search-input-wrap">
+            <i class="fas fa-search search-icon" aria-hidden="true"></i>
+            <input type="search" id="searchInput" aria-label="Search by address, city, county, ZIP code, subdivision, or MLS number" placeholder="City, county, ZIP, address, or MLS number">
+            <button type="button" class="search-clear-btn" id="searchClearBtn" aria-label="Clear location search">&times;</button>
+          </div>
+          <button type="submit">Search</button>
+        </form>
 
         <div class="property-pills-container" id="propertyTypePills" role="group" aria-label="Listing category">
           <button class="pill-btn active" data-type="sale"><i class="fas fa-home"></i> For Sale</button>
@@ -3907,7 +3917,7 @@
   <!-- CCOR IDX Plug-in Application Logic -->
   <script>
     // Telemetry & Build Identifier
-        const CCOR_IDX_UI_BUILD = '2026.12.03.5';
+        const CCOR_IDX_UI_BUILD = '2026.12.09.1';
     console.log('[CCOR IDX Plug-in] UI build:', CCOR_IDX_UI_BUILD);
 
     // XSS Hardening & URL Sanitization Helpers (Phase 7.3C1A)
@@ -4237,13 +4247,13 @@
       }
     }
 
-    function updateLandingBanner(customHeading, city, minPrice, maxPrice, propertyType, openHouses, featured) {
+    function updateLandingBanner(customHeading, city, minPrice, maxPrice, propertyType, openHouses, featured, query) {
       const banner = document.getElementById('landingHeaderBanner');
       const titleEl = document.getElementById('landingBannerTitle');
       const subEl = document.getElementById('landingBannerSub');
       if (!banner || !titleEl || !subEl) return;
 
-      const hasRouteFilter = customHeading || city || drawerState?.subdivision || minPrice || maxPrice || openHouses || featured || filterAgentMlsId;
+      const hasRouteFilter = customHeading || city || query || drawerState?.subdivision || minPrice || maxPrice || openHouses || featured || filterAgentMlsId;
       if (!hasRouteFilter) {
         banner.style.display = 'none';
         return;
@@ -4279,6 +4289,9 @@
                             (maxPrice ? ` up to $${Number(maxPrice).toLocaleString()}` : ''));
         title = `${typeLabel} in ${city}, FL${priceStr}`;
         sub = `${typeLabel.toLowerCase()} in ${city}, FL${priceSubStr}`;
+      } else if (query) {
+        title = `Properties matching “${query}”`;
+        sub = 'Review listings and refine your search.';
       } else if (minPrice || maxPrice) {
         const priceStr = (minPrice && maxPrice) ? `$${Number(minPrice).toLocaleString()} to $${Number(maxPrice).toLocaleString()}` :
                          (minPrice ? `from $${Number(minPrice).toLocaleString()}` : `up to $${Number(maxPrice).toLocaleString()}`);
@@ -4377,8 +4390,6 @@
         centerMapOnCity(drawerState.cities[0]);
       }
 
-      // Location resolution (City vs. Subdivision)
-      const SWFL_KNOWN_CITIES = ['bonita springs', 'estero', 'naples', 'fort myers', 'ft myers', 'fort myers beach', 'cape coral', 'marco island', 'sanibel', 'captiva', 'punta gorda'];
       if (urlSubdivision) {
         let cleanSub = urlSubdivision.replace(/,\s*(fl|florida)$/i, '').trim();
         if (cleanSub.includes(',')) {
@@ -4389,22 +4400,10 @@
         if (subInput) subInput.value = cleanSub;
       }
 
-      let initialQuery = urlParams.get('q');
-      if (urlLocation && !urlCity && !urlSubdivision && !initialQuery) {
-        const cleanLoc = urlLocation.replace(/,\s*(fl|florida)$/i, '').trim();
-        if (/^\d/.test(cleanLoc)) {
-          initialQuery = cleanLoc;
-        } else {
-          const place = cleanLoc.split(',')[0].trim();
-          if (SWFL_KNOWN_CITIES.includes(place.toLowerCase())) {
-            drawerState.cities = [place];
-            centerMapOnCity(place);
-          } else {
-            drawerState.subdivision = place;
-            document.getElementById('drawerSubdivision').value = place;
-          }
-        }
-      }
+      const county = urlParams.get('county');
+      const initialQuery = urlParams.get('q') || urlParams.get('postalCode') || urlParams.get('zip') ||
+        (county && (/\bcounty$/i.test(county) ? county : county + ' County')) ||
+        (!urlCity && !urlSubdivision ? urlLocation : '');
 
       if (urlBeds) {
         const targetVal = String(parseInt(urlBeds, 10));
@@ -4463,7 +4462,7 @@
       syncToolbarWithCategory();
 
       await loadTenantConfig();
-      updateLandingBanner(urlCustomHeading, drawerState.cities[0], urlMinPrice, urlMaxPrice, currentPropertyType, urlOpenHouses, filterFeatured);
+      updateLandingBanner(urlCustomHeading, drawerState.cities[0], urlMinPrice, urlMaxPrice, currentPropertyType, urlOpenHouses, filterFeatured, initialQuery);
       await initConsumerAuth(initialAuthCode);
       if (!initialAuthCode && (urlParams.get('signin') === '1' || initialSavedSearch) && !consumerUser) openConsumerAuthModal();
       await loadCompareState();
@@ -7021,12 +7020,22 @@
       searchInput.addEventListener('input', () => {
         searchClear.style.display = searchInput.value ? 'block' : 'none';
       });
-      searchInput.addEventListener('keydown', e => {
-        if (e.key === 'Enter') triggerSearch(true);
+      document.getElementById('listingSearchForm').addEventListener('submit', e => {
+        e.preventDefault();
+        if (searchInput.value.trim()) {
+          drawerState.cities = [];
+          drawerState.subdivision = '';
+          document.querySelectorAll('#drawerCityChips .chip-btn.selected').forEach(chip => chip.classList.remove('selected'));
+          document.getElementById('drawerSubdivision').value = '';
+          updateMoreFiltersBadge();
+        }
+        updateLandingBanner('', drawerState.cities[0], PRICE_STEPS[priceMinIdx], PRICE_STEPS[priceMaxIdx], currentPropertyType, drawerState.openHouse, filterFeatured, searchInput.value.trim());
+        triggerSearch(true);
       });
       searchClear.addEventListener('click', () => {
         searchInput.value = '';
         searchClear.style.display = 'none';
+        updateLandingBanner('', drawerState.cities[0], PRICE_STEPS[priceMinIdx], PRICE_STEPS[priceMaxIdx], currentPropertyType, drawerState.openHouse, filterFeatured);
         triggerSearch(true);
       });
 

@@ -166,7 +166,7 @@ describe('Phase 7.4A — Launch Readiness and Staff Provisioning', () => {
     });
     test('20. embed generator is current, responsive, site-scoped, and secret-free', () => {
         const embed=generateEmbedSnippets('phase-74a',['qa74a.example.com'],{}); const html=embed.snippets.search.htmlSnippet;
-        assert.match(html,/2026\.09\.01\.7\.4b2/); assert.match(html,/data-site="phase-74a"/); assert.doesNotMatch(html,/session=|token=|min-height/i);
+        assert.match(html,/2026\.12\.09\.1/); assert.match(html,/data-site="phase-74a"/); assert.doesNotMatch(html,/session=|token=|min-height/i);
     });
     test('21. completed fixture distinguishes ready core from optional alerts', async () => {
         const result=await calculateAccountReadiness(db,accountId,healthyBindings());

@@ -6,7 +6,7 @@
 
 const STAGING_SERVING_URL = "https://sneak-idx-worker-staging.bonitaspringsrealtors.workers.dev";
 const PRODUCTION_SERVING_URL = "https://sneak-idx-worker.bonitaspringsrealtors.workers.dev";
-const EMBED_BUILD = '2026.09.25.3';
+const EMBED_BUILD = '2026.12.09.1';
 
 function resolveServingUrl(env = {}) {
     const isProd = (env?.SNEAK_ENV || '').toLowerCase() === 'production';
@@ -25,9 +25,8 @@ function resolveServingUrl(env = {}) {
 }
 
 export function generateEmbedSnippets(siteKey, allowedDomains = [], branding = {}, env = {}) {
-    // Resolve against the embedding page, preserving its domain and working protocol.
-    const searchRedirectUrl = '/quick-search';
     const servingUrl = resolveServingUrl(env);
+    const searchRedirectUrl = servingUrl + '/portal?site=' + encodeURIComponent(siteKey);
     const scriptUrl = `${servingUrl}/embed.js?v=${EMBED_BUILD}`;
 
     const definitions = [
