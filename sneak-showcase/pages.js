@@ -40,7 +40,7 @@ function search(options = {}) {
 const home = () => `<section class="hero"><img src="${assets}/coast.webp" alt="Aerial view of the Southwest Florida coastline" fetchpriority="high">
 <div class="hero-shade"></div><div class="wrap hero-content"><p class="eyebrow">SOUTHWEST FLORIDA REAL ESTATE</p><h1>Find your place<br>on the Gulf.</h1>
 <p>Explore homes from Bonita Springs to Naples with Avery Lane.</p><div class="actions"><a class="button ivory" href="/homes">Explore homes</a><a class="button light-outline" href="/open-houses">See open houses</a></div></div></section>
-<div class="wrap home-search" aria-label="Quick property search">${embed('quick-home-search', 'quick-search', { heading: 'Find your Southwest Florida home', 'redirect-url': '/homes' })}</div>
+<div class="wrap home-search" id="homepage-search" aria-label="Quick property search">${embed('quick-home-search', 'quick-search', { heading: 'Find your Southwest Florida home', 'redirect-url': '/homes' })}</div>
 <section class="wrap section"><div class="section-head"><div><p class="eyebrow">SABLE &amp; TIDE REALTY</p><h2>Featured homes</h2></div><a class="text-link" href="/featured">Browse Avery’s listings</a></div>
 ${embed('featured-homes', 'search', { layout: 'grid', featured: 'true', 'results-per-page': 4 })}
 </section>
@@ -73,17 +73,35 @@ const screenshots = [
 
 function product() {
     const snippets = generateEmbedSnippets('YOUR-SITE-KEY', [], {}, { SNEAK_ENV: 'production' }).snippets;
-    return `<section class="product-hero"><div class="wrap product-grid"><div><p class="eyebrow">CCOR IDX &amp; WEBSITE TEMPLATES</p>
-<h1>Your website.<br>Your listings.<br>Your clients.</h1><p class="lede">Give buyers a place to search, save, and ask about homes. Give agents one place to manage inquiries, publish property websites, and see what’s getting attention.</p>
-<div class="actions"><a class="button ivory" href="/">Open the sample site</a><a class="button light-outline" href="#installation">See how to install it</a></div></div>
+    return `<section class="product-hero"><div class="wrap product-grid"><div><p class="eyebrow">CCOR IDX</p>
+<h1>IDX for your website.</h1><p class="lede">Add property search to the website you already have, or have CCOR host and manage a complete real estate website with IDX built in.</p>
+<div class="actions"><a class="button ivory" href="#offerings">Compare the offerings</a><a class="button light-outline" href="/">Open the sample site</a></div></div>
 <img src="${assets}/screens/analytics.webp" alt="Listing Pages and Analytics in the CCOR IDX member portal, populated with sample figures"></div></section>
-<section class="wrap section" aria-labelledby="widgets"><div class="section-head"><div><p class="eyebrow">THE BUYER EXPERIENCE</p><h2 id="widgets">Try the integrations</h2></div></div>
+<section class="wrap section" id="offerings" aria-labelledby="offerings-title"><h2 id="offerings-title">Two ways to use CCOR IDX</h2>
+<div class="offering-grid">
+<article><p class="eyebrow">IDX PLUGINS</p><h3>Add IDX to your existing website</h3>
+<p>Keep your current website and hosting. Copy the embeds from your member portal and place them where buyers need them.</p>
+<ul><li>Three embed layouts to preview</li><li>Quick search, listing displays, open houses, and inquiry forms</li><li>Copy-and-paste setup for your approved website domain</li></ul>
+<a class="button outline" href="#widgets">Explore IDX plugins</a></article>
+<article><p class="eyebrow">MANAGED WEBSITE</p><h3>Have CCOR host and run your website</h3>
+<p>Our higher-priced offering includes a complete site, hosting, ongoing site management, and IDX built in.</p>
+<ul><li>Choose Essential, Coastal, or Brokerage</li><li>CCOR handles website setup, hosting, and ongoing management</li><li>Update supported settings, such as branding and widgets, in your member portal</li></ul>
+<a class="button" href="#templates">Preview managed website templates</a></article>
+</div></section>
+<section class="wrap section offering-detail" aria-labelledby="widgets"><div class="section-head"><div><p class="eyebrow">IDX PLUGINS</p><h2 id="widgets">Three embed layouts</h2></div><a class="text-link" href="#installation">See how to install them</a></div>
+<div class="template-grid embed-layouts">
+<article><h3>Quick Search Bar</h3><p>A compact homepage search that sends buyers to a results page.</p><a class="text-link" href="/#homepage-search">Try Quick Search</a></article>
+<article><h3>Listing Card Grid</h3><p>A responsive, map-free grid for a homepage, agent page, or community page.</p><a class="text-link" href="/listing-grid">Try the Listing Grid</a></article>
+<article><h3>Search &amp; Map</h3><p>A full search experience with filters, a map, and listing details.</p><a class="text-link" href="/homes">Try Search &amp; Map</a></article>
+</div>
+<p class="display-policy">The embeds are designed to support IDX display requirements, including applicable attribution and disclosures. Live use depends on your MLS authorization and display rules. <a href="https://www.nar.realtor/handbook-on-multiple-listing-policy/policies-data">NAR IDX policy</a></p>
+<h3 class="integration-heading">More ways to use the plugins</h3>
 <div class="widget-grid">${widgets.map(([,name,description,url]) => `<article><h3>${name}</h3><p>${description}</p><a class="text-link" href="${url}">Try ${name.toLowerCase()}</a></article>`).join('')}</div>
 <div class="feature-note"><p><strong>After the search</strong> Buyers can return to favorites and recently viewed homes, compare listings, and use a secure email link for account features such as saved searches and alerts. This demo lets you try browser-local favorites and property browsing. Buyer email and inquiries are simulated.</p><a href="/buyers">Explore buyer tools</a></div></section>
 <section class="linen section" id="dashboard"><div class="wrap"><p class="eyebrow">THE AGENT EXPERIENCE</p><h2>Inside the IDX platform</h2><p>Actual portal screens with sample account information and activity.</p>
 <div class="screen-nav" aria-label="Dashboard screenshots">${screenshots.map(([id,name],i)=>`<button type="button" data-screen="${id}" aria-pressed="${i === 0}">${escape(name)}</button>`).join('')}</div>
 ${screenshots.map(([id,name,description],i)=>`<figure class="screen" id="screen-${id}"${i ? ' hidden' : ''}><a href="${assets}/screens/${id}.webp" target="_blank" rel="noopener"><img loading="lazy" src="${assets}/screens/${id}.webp" alt="${escape(name)} in the CCOR IDX platform with sample data"></a><figcaption><strong>${escape(name)}</strong> ${description}</figcaption></figure>`).join('')}</div></section>
-<section class="wrap section" id="templates"><p class="eyebrow">HOSTED WEBSITE OPTIONS</p><h2>Start with a template</h2><p class="lede">Start with a ready-made site or install individual widgets on a website you already have.</p>
+<section class="wrap section" id="templates"><p class="eyebrow">MANAGED WEBSITE</p><h2>Choose your website template</h2><p class="lede">CCOR sets up, hosts, and manages your website with IDX built in. Choose one of three templates and use the member portal to update supported settings.</p>
 <div class="template-grid">${[['essential','Essential','A straightforward agent website with property search, open houses, and contact pages.'],['coastal','Coastal','A photo-forward layout for agents who want to feature properties and local amenities.'],['brokerage','Brokerage','A company-branded site for presenting your office and highlighting agents and inventory.']].map(([id,name,description])=>`<article><span class="template-line ${id}"></span><h3>${name}</h3><p>${description}</p><a class="text-link" href="/templates/${id}/">Preview ${name}</a></article>`).join('')}</div>
 <div class="feature-note"><p><strong>Give a listing its own website</strong> Pick an eligible listing in your dashboard, publish a dedicated page, and share the hosted link. You can also connect a property domain through the Cloudflare Worker available in the member portal.</p><a href="${sampleProperty}">View an example listing website</a></div></section>
 <section class="section dark" id="installation"><div class="wrap setup-grid"><div><p class="eyebrow">ADD IDX TO YOUR WEBSITE</p><h2>From approved domain to live search</h2>
