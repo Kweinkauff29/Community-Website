@@ -901,8 +901,8 @@
     }
 
     #map {
-      width: 100%;
-      height: 100%;
+      position: absolute;
+      inset: 0;
     }
 
     /* Map Controls Overlay */
@@ -2367,8 +2367,8 @@
       .main-container.mobile-map-view .map-section {
         display: block !important;
         width: 100% !important;
-        height: 100% !important;
-        min-height: 400px !important;
+        flex: 0 0 auto;
+        height: clamp(420px, 55vw, 680px) !important;
       }
     }
 
@@ -4501,12 +4501,32 @@
       });
       map.addLayer(markerCluster);
 
+      // A hidden map has no measurable viewport. This runs when it becomes visible
+      // and when its container changes size, without treating layout as a map search.
+      new ResizeObserver(syncMapLayout).observe(map.getContainer());
+
       // Map Event Listeners
-      map.on('movestart', () => { userHasMovedMap = true; });
       map.on('moveend', onMapMoveEnd);
       map.on('click', onMapClick);
       map.on('mousemove', onMapMouseMove);
       setTimeout(() => { suppressViewportSearch = false; }, 600);
+    }
+
+    function syncMapLayout() {
+      const container = map.getContainer();
+      if (!container.clientWidth || !container.clientHeight) return;
+
+      const wasSuppressed = suppressViewportSearch;
+      suppressViewportSearch = true;
+      try {
+        map.invalidateSize({ pan: false });
+        if (!hasInitialMapFit && markers.length && !['radius', 'polygon'].includes(spatialState.mode)) {
+          map.fitBounds(markerCluster.getBounds().pad(0.1), { animate: false });
+          hasInitialMapFit = true;
+        }
+      } finally {
+        suppressViewportSearch = wasSuppressed;
+      }
     }
 
     // --- Spatial Search State Engine (Phase 7.3B2B) ---
@@ -4997,12 +5017,6 @@
         hideBtn.innerHTML = isDesktopMapHidden ? '<i class="fas fa-map-marked-alt"></i> <span>Show Map</span>' : '<i class="fas fa-map"></i> <span>Hide Map</span>';
       }
       localStorage.setItem('ccor_idx_map_visible_' + SITE_KEY, isDesktopMapHidden ? 'hidden' : 'visible');
-
-      if (!isDesktopMapHidden && map) {
-        setTimeout(() => {
-          map.invalidateSize();
-        }, 60);
-      }
     };
 
     // --- Search As I Move & Viewport Handlers ---
@@ -5066,12 +5080,6 @@
       if (mainContainer) {
         mainContainer.classList.toggle('mobile-list-view', mode === 'list');
         mainContainer.classList.toggle('mobile-map-view', mode === 'map');
-      }
-
-      if (mode === 'map' && map) {
-        setTimeout(() => {
-          map.invalidateSize();
-        }, 60);
       }
     }
 
@@ -5717,15 +5725,7 @@
         markerByListingKey.set(item.ListingKey, m);
       });
 
-      // Initial fit once on first page load (if not in radius mode)
-      if (!hasInitialMapFit && markers.length > 0 && spatialState.mode !== 'radius') {
-        suppressViewportSearch = true;
-        map.fitBounds(markerCluster.getBounds().pad(0.1), {animate:false});
-        hasInitialMapFit = true;
-        setTimeout(() => {
-          suppressViewportSearch = false;
-        }, 400);
-      }
+      syncMapLayout();
     }
 
     function renderCarousel(items) {
@@ -7357,20 +7357,6 @@
           fetchListings(1, Boolean(currentViewportBounds && spatialState.mode !== 'radius'));
         });
       }
-
-      // An iframe height change is layout activity, not a user panning the map.
-      let mapResizeTimer;
-      window.addEventListener('resize', () => {
-        clearTimeout(mapResizeTimer);
-        mapResizeTimer = setTimeout(() => {
-          if (!map || document.body.classList.contains('idx-detail-flow') ||
-              document.body.classList.contains('layout-grid-showcase')) return;
-          const wasSuppressed = suppressViewportSearch;
-          suppressViewportSearch = true;
-          try { map.invalidateSize({pan:false}); }
-          finally { suppressViewportSearch = wasSuppressed; }
-        }, 150);
-      });
 
       // Close dropdowns on document click
       document.addEventListener('click', (e) => {
