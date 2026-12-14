@@ -487,7 +487,7 @@
         // Create responsive iframe
         const iframe = document.createElement('iframe');
         iframe.src = iframeUrl;
-        iframe.title = `CCOR IDX Real Estate Search (${siteKey})`;
+        iframe.title = `KMW IDX Real Estate Search (${siteKey})`;
         iframe.style.width = '100%';
         iframe.style.height = computedHeight;
         iframe.style.minHeight = isQuickSearch ? '160px' : contentHeight || isShowcase ? '0' : '550px';
@@ -620,7 +620,7 @@
 
     })
     .catch(function (err) {
-        console.warn('[CCOR IDX Plug-in] Bootstrap failed:', err);
+        console.warn('[KMW IDX Plug-in] Bootstrap failed:', err);
         renderAuthError('Unable to load property search at this time.');
     });
 
