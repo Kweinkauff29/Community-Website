@@ -84,6 +84,11 @@ export default {
             }, 200, '*');
         }
 
+        // 2b. Public HMAC-signed Unsubscribe for Email Studio
+        if (url.pathname === '/idx/v1/email-studio/unsubscribe' && req.method === 'GET') {
+            return await handleEmailStudioUnsubscribe(url, env);
+        }
+
         const buyerPortal = matchBuyerPortal(url.pathname);
         if (buyerPortal?.signIn) {
             if (!env.BUYER_AUTH) return new Response('Sign-in is temporarily unavailable.', { status: 503 });
@@ -206,6 +211,40 @@ export default {
             // --- ROUTE: POST /idx/v1/email-studio/send-test ---
             if (url.pathname === '/idx/v1/email-studio/send-test' && req.method === 'POST') {
                 return await handleEmailStudioSendTest(req, site, branding, env, allowedOrigin);
+            }
+
+            // --- ROUTE: GET/POST /idx/v1/email-studio/lists ---
+            if (url.pathname === '/idx/v1/email-studio/lists' && req.method === 'GET') {
+                return await handleEmailStudioGetLists(site, env, allowedOrigin);
+            }
+            if (url.pathname === '/idx/v1/email-studio/lists' && req.method === 'POST') {
+                return await handleEmailStudioCreateList(req, site, env, allowedOrigin);
+            }
+
+            // --- ROUTE: GET/POST /idx/v1/email-studio/lists/:listId/contacts ---
+            const listContactsMatch = url.pathname.match(/^\/idx\/v1\/email-studio\/lists\/([^/]+)\/contacts$/);
+            if (listContactsMatch && req.method === 'GET') {
+                return await handleEmailStudioGetContacts(decodeURIComponent(listContactsMatch[1]), site, env, allowedOrigin);
+            }
+            if (listContactsMatch && req.method === 'POST') {
+                return await handleEmailStudioAddContact(req, decodeURIComponent(listContactsMatch[1]), site, env, allowedOrigin);
+            }
+
+            // --- ROUTE: DELETE /idx/v1/email-studio/lists/:listId/contacts/:contactId ---
+            const delContactMatch = url.pathname.match(/^\/idx\/v1\/email-studio\/lists\/([^/]+)\/contacts\/([^/]+)$/);
+            if (delContactMatch && req.method === 'DELETE') {
+                return await handleEmailStudioDeleteContact(
+                    decodeURIComponent(delContactMatch[1]),
+                    decodeURIComponent(delContactMatch[2]),
+                    site,
+                    env,
+                    allowedOrigin
+                );
+            }
+
+            // --- ROUTE: POST /idx/v1/email-studio/send-list ---
+            if (url.pathname === '/idx/v1/email-studio/send-list' && req.method === 'POST') {
+                return await handleEmailStudioSendList(req, url, site, branding, env, allowedOrigin);
             }
 
             return jsonResponse({ error: 'NotFound', message: 'Endpoint not found.' }, 404, allowedOrigin);
@@ -653,6 +692,183 @@ async function handleEmailStudioSendTest(req, site, branding, env, allowedOrigin
     return jsonResponse({ success: true, sent, failed }, 200, allowedOrigin);
 }
 
+async function signStudioUnsubscribe(email, env) {
+    const secret = getSigningSecret(env);
+    const enc = new TextEncoder();
+    const key = await crypto.subtle.importKey('raw', enc.encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+    const sig = await crypto.subtle.sign('HMAC', key, enc.encode(`unsub:${email.toLowerCase()}`));
+    return Array.from(new Uint8Array(sig)).map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+async function handleEmailStudioUnsubscribe(url, env) {
+    const email = (url.searchParams.get('email') || '').trim().toLowerCase();
+    const sig = (url.searchParams.get('sig') || '').trim().toLowerCase();
+    if (!email || !sig || !env.DB) {
+        return new Response('Invalid unsubscribe link.', { status: 400, headers: { 'Content-Type': 'text/plain' } });
+    }
+    try {
+        const expected = await signStudioUnsubscribe(email, env);
+        if (sig !== expected) {
+            return new Response('Invalid or expired unsubscribe signature.', { status: 403, headers: { 'Content-Type': 'text/plain' } });
+        }
+        await env.DB.prepare(
+            "INSERT OR IGNORE INTO ursula_email_suppressions (email, reason) VALUES (?, 'user_unsubscribed')"
+        ).bind(email).run();
+        await env.DB.prepare(
+            "UPDATE ursula_email_contacts SET opt_out = 1, is_suppressed = 1 WHERE email = ?"
+        ).bind(email).run();
+        return new Response(`<!doctype html><html><head><meta charset="utf-8"><title>Unsubscribed</title></head><body style="margin:0;padding:40px 20px;background:#fbf8f1;font-family:Georgia,serif;color:#26231f;text-align:center;"><div style="max-width:480px;margin:0 auto;background:#fffcf5;border:1px solid #ded3bf;padding:32px;"><h1 style="margin:0 0 12px;font-size:24px;">You Have Been Unsubscribed</h1><p style="font-family:Arial,sans-serif;font-size:14px;color:#655e53;line-height:1.6;"><strong>${email}</strong> has been removed from Ursula Weinkauff's email list.</p><p style="margin-top:20px;"><a href="https://ursulaweinkauff.com" style="color:#785a36;font-family:Arial,sans-serif;font-weight:700;">Return to UrsulaWeinkauff.com</a></p></div></body></html>`, {
+            status: 200,
+            headers: { 'Content-Type': 'text/html; charset=utf-8' }
+        });
+    } catch {
+        return new Response('Unable to process unsubscribe.', { status: 500, headers: { 'Content-Type': 'text/plain' } });
+    }
+}
+
+async function handleEmailStudioGetLists(site, env, allowedOrigin) {
+    if (site.site_key !== 'ursula-weinkauff') {
+        return jsonResponse({ error: 'Forbidden', message: 'Email Studio lists are scoped to Ursula Weinkauff.' }, 403, allowedOrigin);
+    }
+    const rows = await env.DB.prepare(`
+        SELECT l.id, l.name, l.is_suppression,
+          (SELECT COUNT(*) FROM ursula_email_contacts c
+           WHERE c.list_id = l.id
+             AND c.is_suppressed = 0 AND c.opt_out = 0
+             AND NOT EXISTS (SELECT 1 FROM ursula_email_suppressions s WHERE s.email = c.email)) AS active_count,
+          (SELECT COUNT(*) FROM ursula_email_contacts c WHERE c.list_id = l.id) AS total_count
+        FROM ursula_email_lists l
+        WHERE l.is_suppression = 0
+        ORDER BY l.name ASC
+    `).all();
+    return jsonResponse({ success: true, lists: rows.results || [] }, 200, allowedOrigin, 'no-store');
+}
+
+async function handleEmailStudioCreateList(req, site, env, allowedOrigin) {
+    if (site.site_key !== 'ursula-weinkauff') {
+        return jsonResponse({ error: 'Forbidden' }, 403, allowedOrigin);
+    }
+    let body;
+    try { body = await req.json(); } catch { return jsonResponse({ error: 'InvalidBody' }, 400, allowedOrigin); }
+    const name = String(body?.name || '').trim().slice(0, 80);
+    if (!name) return jsonResponse({ error: 'MissingName', message: 'List name is required.' }, 400, allowedOrigin);
+    const id = crypto.randomUUID();
+    await env.DB.prepare("INSERT INTO ursula_email_lists (id, name, is_suppression) VALUES (?, ?, 0)").bind(id, name).run();
+    return jsonResponse({ success: true, list: { id, name, active_count: 0, total_count: 0 } }, 201, allowedOrigin);
+}
+
+async function handleEmailStudioGetContacts(listId, site, env, allowedOrigin) {
+    if (site.site_key !== 'ursula-weinkauff') {
+        return jsonResponse({ error: 'Forbidden' }, 403, allowedOrigin);
+    }
+    const rows = await env.DB.prepare(`
+        SELECT c.id, c.list_id, c.email, c.first_name, c.last_name, c.phone, c.is_suppressed, c.opt_out,
+               EXISTS (SELECT 1 FROM ursula_email_suppressions s WHERE s.email = c.email) AS globally_suppressed
+        FROM ursula_email_contacts c
+        WHERE c.list_id = ?
+        ORDER BY c.first_name ASC, c.last_name ASC, c.email ASC
+    `).bind(listId).all();
+    return jsonResponse({ success: true, contacts: rows.results || [] }, 200, allowedOrigin, 'no-store');
+}
+
+async function handleEmailStudioAddContact(req, listId, site, env, allowedOrigin) {
+    if (site.site_key !== 'ursula-weinkauff') {
+        return jsonResponse({ error: 'Forbidden' }, 403, allowedOrigin);
+    }
+    let body;
+    try { body = await req.json(); } catch { return jsonResponse({ error: 'InvalidBody' }, 400, allowedOrigin); }
+    const items = Array.isArray(body?.contacts) ? body.contacts : [body];
+    let added = 0;
+    for (const item of items) {
+        const email = String(item?.email || '').trim().toLowerCase();
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) continue;
+        const firstName = String(item?.first_name || '').trim().slice(0, 80);
+        const lastName = String(item?.last_name || '').trim().slice(0, 80);
+        const phone = String(item?.phone || '').trim().slice(0, 40);
+        const id = crypto.randomUUID();
+        await env.DB.prepare(`
+            INSERT INTO ursula_email_contacts (id, list_id, email, first_name, last_name, phone, is_suppressed, opt_out)
+            VALUES (?, ?, ?, ?, ?, ?, 0, 0)
+            ON CONFLICT(list_id, email) DO UPDATE SET
+              first_name = excluded.first_name,
+              last_name = excluded.last_name,
+              phone = excluded.phone
+        `).bind(id, listId, email, firstName, lastName, phone).run();
+        added++;
+    }
+    if (!added) return jsonResponse({ error: 'InvalidEmail', message: 'Provide a valid email address.' }, 400, allowedOrigin);
+    return jsonResponse({ success: true, added }, 200, allowedOrigin);
+}
+
+async function handleEmailStudioDeleteContact(listId, contactId, site, env, allowedOrigin) {
+    if (site.site_key !== 'ursula-weinkauff') {
+        return jsonResponse({ error: 'Forbidden' }, 403, allowedOrigin);
+    }
+    await env.DB.prepare("DELETE FROM ursula_email_contacts WHERE id = ? AND list_id = ?").bind(contactId, listId).run();
+    return jsonResponse({ success: true }, 200, allowedOrigin);
+}
+
+async function handleEmailStudioSendList(req, url, site, branding, env, allowedOrigin) {
+    if (site.site_key !== 'ursula-weinkauff') {
+        return jsonResponse({ error: 'Forbidden' }, 403, allowedOrigin);
+    }
+    if (!env.OWNER_NOTIFIER || typeof env.OWNER_NOTIFIER.sendStudioTestEmail !== 'function') {
+        return jsonResponse({ error: 'MailerUnavailable', message: 'Email delivery service is not configured.' }, 503, allowedOrigin);
+    }
+    let body;
+    try { body = await req.json(); } catch { return jsonResponse({ error: 'InvalidBody' }, 400, allowedOrigin); }
+    const listId = String(body?.listId || '').trim();
+    const subject = String(body?.subject || 'Southwest Florida Real Estate Update').trim().slice(0, 250);
+    const html = String(body?.html || '');
+    if (!listId || !html || html.length > 200000) {
+        return jsonResponse({ error: 'InvalidRequest', message: 'listId and valid HTML (<=200KB) are required.' }, 400, allowedOrigin);
+    }
+
+    const rows = await env.DB.prepare(`
+        SELECT c.email, c.first_name
+        FROM ursula_email_contacts c
+        WHERE c.list_id = ?
+          AND c.is_suppressed = 0 AND c.opt_out = 0
+          AND NOT EXISTS (SELECT 1 FROM ursula_email_suppressions s WHERE s.email = c.email)
+    `).bind(listId).all();
+    const recipients = rows.results || [];
+    if (!recipients.length) {
+        return jsonResponse({ error: 'EmptyList', message: 'No eligible active contacts in this list.' }, 400, allowedOrigin);
+    }
+
+    const fromName = branding?.display_name || 'Ursula Weinkauff';
+    const replyTo = `${fromName} <${branding?.email || 'Ursula@Focus-RealEstate.com'}>`;
+    const workerOrigin = url.origin;
+
+    let sent = 0;
+    let failed = 0;
+    for (let i = 0; i < recipients.length; i += 10) {
+        const batch = recipients.slice(i, i + 10);
+        const results = await Promise.all(batch.map(async (r) => {
+            const sig = await signStudioUnsubscribe(r.email, env);
+            const unsubUrl = `${workerOrigin}/idx/v1/email-studio/unsubscribe?email=${encodeURIComponent(r.email)}&sig=${sig}`;
+            const personalized = html
+                .replace(/\{\{first_name\}\}/g, r.first_name || 'Friend')
+                .replace(/\{\{unsubscribe_url\}\}/g, unsubUrl);
+            const res = await env.OWNER_NOTIFIER.sendStudioTestEmail({
+                to: r.email,
+                subject,
+                html: personalized,
+                text: 'View this email in an HTML-capable email client or visit https://ursulaweinkauff.com',
+                fromName,
+                replyTo
+            });
+            return res?.success;
+        }));
+        for (const ok of results) {
+            if (ok) sent++;
+            else failed++;
+        }
+    }
+
+    return jsonResponse({ success: true, sent, failed, total: recipients.length }, 200, allowedOrigin);
+}
+
 /**
  * Resolves site and authenticates request using signed SNEAK session token
  */
@@ -839,7 +1055,7 @@ async function handleCorsPreflight(req, url, env) {
                 if (matched) {
                     const headers = new Headers();
                     headers.set('Access-Control-Allow-Origin', origin);
-                    headers.set('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+                    headers.set('Access-Control-Allow-Methods', 'GET, POST, DELETE, OPTIONS');
                     headers.set('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Requested-With, X-Site-Key, X-SNEAK-Session');
                     headers.set('Access-Control-Max-Age', '86400');
                     headers.set('Vary', 'Origin');
