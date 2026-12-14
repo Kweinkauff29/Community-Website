@@ -172,12 +172,16 @@ function providerFailure({ status = 'failed', errorCode = 'DeliveryFailed', retr
  * Provider configuration and every provider response are fail closed; there is
  * no simulated-success adapter in a runtime path.
  */
-export async function sendTransactionalEmail(env, { to, subject, html, text, from, customId, sandbox = false }) {
+export async function sendTransactionalEmail(env, { to, cc, subject, html, text, from, customId, sandbox = false }) {
+    if (cc !== undefined && (typeof cc !== 'string' || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cc))) {
+        return providerFailure({errorCode:'InvalidCcConfiguration',retryable:false});
+    }
+    const copy = cc && cc.toLowerCase() !== String(to).trim().toLowerCase() ? cc : undefined;
     if (env?.MAILER && env?.SNEAK_MAILER_SECRET) {
         try {
             const response = await env.MAILER.fetch('https://internal-mailer/internal/email', {
                 method: 'POST', headers: {'Content-Type':'application/json','Authorization':'Bearer '+env.SNEAK_MAILER_SECRET},
-                body: JSON.stringify({to,subject,html,text,customId,sandbox})
+                body: JSON.stringify({to,cc:copy,subject,html,text,customId,sandbox})
             });
             if (!response.ok) return providerFailure({errorCode:'MailerUnavailable',retryable:response.status>=500});
             const result = await response.json();
@@ -208,12 +212,13 @@ export async function sendTransactionalEmail(env, { to, subject, html, text, fro
             message.TrackClicks = 'disabled';
             message.TrackOpens = 'disabled';
         }
+        if (copy) message.Cc = [{ Email: copy }];
         // Temporary platform monitoring, controlled only by the sending worker.
         const bcc = String(env?.EMAIL_BCC || '').trim();
         if (bcc && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(bcc)) {
             return providerFailure({errorCode:'InvalidBccConfiguration',retryable:false});
         }
-        if (bcc && bcc.toLowerCase() !== String(to).trim().toLowerCase()) {
+        if (bcc && bcc.toLowerCase() !== String(to).trim().toLowerCase() && bcc.toLowerCase() !== copy?.toLowerCase()) {
             message.Bcc = [{Email:bcc}];
         }
         if (customId) message.CustomID = String(customId).slice(0, 255);

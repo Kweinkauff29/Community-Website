@@ -32,3 +32,11 @@ entrypoint = "OwnerNotifier"
 [[services]]
 binding = "BUYER_AUTH"
 service = "sneak-idx-consumer"
+
+[[ratelimits]]
+name = "WEBSITE_VISIT_LIMIT"
+namespace_id = "40803"
+
+[ratelimits.simple]
+limit = 60
+period = 60

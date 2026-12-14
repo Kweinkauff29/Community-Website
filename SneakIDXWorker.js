@@ -29,8 +29,9 @@ export { getListingMediaUrls };
 import { notifyOwner } from './sneak-shared/notify-owner.js';
 import { buyerPortalPath, matchBuyerPortal } from './sneak-shared/buyer-routes.js';
 import { isAccountEntitled } from './sneak-shared/entitlement.js';
+import { recordWebsiteVisit } from './sneak-shared/website-traffic.js';
 
-export const SNEAK_IDX_BUILD = '2026.12.09.1';
+export const SNEAK_IDX_BUILD = '2026.12.14.1';
 
 function capabilityEnabled(value, defaultValue = true) {
     if (value === undefined || value === null || value === '') return defaultValue;
@@ -52,6 +53,15 @@ export default {
         const url = new URL(req.url);
         const origin = req.headers.get('Origin') || '';
         const referer = req.headers.get('Referer') || '';
+
+        if (url.pathname === '/idx/v1/website-visit' && req.method === 'POST') {
+            try {
+                return await recordWebsiteVisit(req, env.DB, env.WEBSITE_VISIT_LIMIT);
+            } catch (error) {
+                console.error('website_visit_failed', error?.name);
+                return new Response(null, { status: 503, headers: { 'Cache-Control': 'no-store' } });
+            }
+        }
 
         const property = url.pathname.match(/^\/property\/([^/]+)\/([a-z0-9-]{1,64})(?:\/(view|share|inquiry))?$/);
         if (property) return publicListingPage(req, env, ctx, property, renderPropertyPage, handleLeadSubmission);

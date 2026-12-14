@@ -1,6 +1,7 @@
 import { buildTenantListingScope, isListingIdxEligible, applyListingDisplayControls } from './idx-query.js';
 import { isAccountEntitled } from './entitlement.js';
 import { sendTransactionalEmail } from './email-provider.js';
+import { quickSearchSiteKey, websiteSiteKey, trafficRetentionMs, websiteTraffic } from './website-traffic.js';
 
 const escape = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const reply = (data,status=200) => new Response(JSON.stringify(data),{status,headers:{'Content-Type':'application/json','Cache-Control':'no-store'}});
@@ -13,11 +14,19 @@ export async function contactsApi(db,accountId,request,canEdit=true) {
   if(!canEdit)return reply({error:'Forbidden'},403);
   let b;try{b=await request.json();}catch{return reply({error:'InvalidJSON'},400);}
   if(!b || typeof b.site_id!=='string' || typeof b.timezone!=='string')return reply({error:'InvalidSettings'},400);
-  const site=await db.prepare('SELECT id FROM sneak_sites WHERE id=? AND account_id=?').bind(b.site_id,accountId).first();
+  const site=await db.prepare('SELECT id,site_key FROM sneak_sites WHERE id=? AND account_id=?').bind(b.site_id,accountId).first();
   if(!site)return reply({error:'SiteNotFound'},404);
   if(![b.signup_notifications,b.inquiry_notifications,b.weekly_digest].every(x=>typeof x==='boolean') || !Number.isInteger(b.digest_day)||b.digest_day<0||b.digest_day>6||!Number.isInteger(b.digest_hour)||b.digest_hour<0||b.digest_hour>23||!['off','optional','after_views'].includes(b.popup_mode)||!Number.isInteger(b.popup_after_views)||b.popup_after_views<1||b.popup_after_views>50)return reply({error:'InvalidSettings'},400);
+  if ([b.daily_traffic,b.daily_account_recap].some(value => value !== undefined && typeof value !== 'boolean')) return reply({error:'InvalidSettings'},400);
+  if (b.daily_traffic && site.site_key !== websiteSiteKey) return reply({error:'WebsiteTrafficUnavailable'},400);
   try{new Intl.DateTimeFormat('en-US',{timeZone:b.timezone}).format();}catch{return reply({error:'InvalidTimezone'},400);}
-  await db.prepare(`UPDATE sneak_contact_settings SET signup_notifications=?,inquiry_notifications=?,weekly_digest=?,digest_day=?,digest_hour=?,timezone=?,popup_mode=?,popup_after_views=?,updated_at=CURRENT_TIMESTAMP WHERE site_id=?`).bind(+b.signup_notifications,+b.inquiry_notifications,+b.weekly_digest,b.digest_day,b.digest_hour,b.timezone,b.popup_mode,b.popup_after_views,b.site_id).run();
+  await db.prepare(`UPDATE sneak_contact_settings SET signup_notifications=?,inquiry_notifications=?,weekly_digest=?,
+    digest_day=?,digest_hour=?,timezone=?,popup_mode=?,popup_after_views=?,
+    daily_traffic=COALESCE(?,daily_traffic),daily_account_recap=COALESCE(?,daily_account_recap),
+    updated_at=CURRENT_TIMESTAMP WHERE site_id=?`).bind(
+      +b.signup_notifications,+b.inquiry_notifications,+b.weekly_digest,b.digest_day,b.digest_hour,b.timezone,
+      b.popup_mode,b.popup_after_views,b.daily_traffic === undefined ? null : +b.daily_traffic,
+      b.daily_account_recap === undefined ? null : +b.daily_account_recap,b.site_id).run();
   return reply({success:true});
  }
  const contactId=url.searchParams.get('contact');
@@ -54,6 +63,44 @@ export function weeklyWindow(now,settings){
  return {key,start:start.toISOString(),end:end.toISOString()};
 }
 
+export function dailyWindow(now, timeZone) {
+ const {year,month,day} = localParts(now,timeZone);
+ const end = zonedTime(year,month,day,0,timeZone);
+ const date = new Date(Date.UTC(year,month-1,day-1));
+ const start = zonedTime(date.getUTCFullYear(),date.getUTCMonth()+1,date.getUTCDate(),0,timeZone);
+ return {key:date.toISOString().slice(0,10),start:start.toISOString(),end:end.toISOString()};
+}
+
+async function reportSiteIds(db,site) {
+ if (site.site_key !== websiteSiteKey) return [site.id];
+ const related = await db.prepare(`SELECT s.id FROM sneak_sites s JOIN sneak_sites primary_site
+   ON primary_site.account_id=s.account_id WHERE primary_site.id=? AND s.site_key=?`)
+   .bind(site.id,quickSearchSiteKey).first();
+ return related ? [site.id,related.id] : [site.id];
+}
+
+async function accountRecap(db,siteIds,start,end) {
+ return rows(db.prepare(`SELECT c.email, MAX(NULLIF(c.name,'')) AS name,
+   MAX(CASE WHEN datetime(u.activated_at)>=datetime(?) AND datetime(u.activated_at)<datetime(?) THEN 1 ELSE 0 END) AS new_account,
+   SUM(CASE WHEN u.activated_at IS NULL OR datetime(e.created_at)<>datetime(u.activated_at) THEN 1 ELSE 0 END) AS returning_sign_ins
+   FROM sneak_contact_events e JOIN sneak_contacts c ON c.id=e.contact_id AND c.site_id=e.site_id
+   JOIN sneak_consumer_users u ON u.id=c.consumer_id AND u.site_id=e.site_id
+   WHERE e.site_id IN (?,?) AND e.event_type='login' AND datetime(e.created_at)>=datetime(?)
+     AND datetime(e.created_at)<datetime(?) GROUP BY c.email ORDER BY c.email`)
+     .bind(start,end,siteIds[0],siteIds[1] ?? siteIds[0],start,end));
+}
+
+async function trafficLines(db,site,start,end) {
+ if (site.site_key !== websiteSiteKey) return [];
+ if (!site.traffic_started_at || Date.parse(site.traffic_started_at) >= Date.parse(end)) {
+  return ['Website traffic data is not available for this period.'];
+ }
+ const {visits,visitors} = await websiteTraffic(db,site.id,start,end);
+ const lines = [`Website traffic: ${visits} visits · ${visitors} unique visitors (browsers).`];
+ if (Date.parse(site.traffic_started_at) > Date.parse(start)) lines.push('Traffic collection began partway through this period.');
+ return lines;
+}
+
 export async function weeklyActivity(db,siteId,start,end){
  const contacts=await rows(db.prepare(`SELECT c.id,c.name,c.email,c.consumer_id,
  (SELECT count(*) FROM sneak_contact_events e WHERE e.contact_id=c.id AND e.site_id=c.site_id AND e.event_type='login' AND datetime(e.created_at)>=datetime(?) AND datetime(e.created_at)<datetime(?)) logins,
@@ -69,11 +116,41 @@ export async function renderOwnerNotification(db,notification,site,env={}){
  const heading=site.site_name||'Your IDX website';
  let subject,lines,propertyUrl;
  if(notification.kind==='weekly'){
-  const contacts=await weeklyActivity(db,site.id,notification.period_start,notification.period_end);
+  const siteIds=await reportSiteIds(db,site);
+  const contactsByEmail=new Map();
+  for (const id of siteIds) {
+   for (const contact of await weeklyActivity(db,id,notification.period_start,notification.period_end)) {
+    const existing=contactsByEmail.get(contact.email);
+    if (!existing) contactsByEmail.set(contact.email,contact);
+    else {
+     existing.logins+=contact.logins;
+     existing.inquiries+=contact.inquiries;
+     existing.activity.push(...contact.activity);
+    }
+   }
+  }
+  const contacts=[...contactsByEmail.values()];
   subject=`Weekly IDX activity — ${heading}`;
-  lines=[`${heading}: ${notification.period_start} to ${notification.period_end}`,`${contacts.length} identified contacts used your IDX site.`,...contacts.flatMap(c=>[`${c.name?c.name+' — ':''}${c.email}: ${c.logins} sign-ins, ${c.inquiries} inquiries`,...c.activity.map(a=>`  ${a.event_type.replaceAll('_',' ')}: ${a.address||a.listing_key||'Saved search/account activity'} (${a.count})`)])];
+  lines=[`${heading}: ${notification.period_start} to ${notification.period_end}`,
+   ...await trafficLines(db,site,notification.period_start,notification.period_end),
+   `${contacts.length} identified contacts used your IDX site.`,...contacts.flatMap(c=>[`${c.name?c.name+' — ':''}${c.email}: ${c.logins} sign-ins, ${c.inquiries} inquiries`,...c.activity.map(a=>`  ${a.event_type.replaceAll('_',' ')}: ${a.address||a.listing_key||'Saved search/account activity'} (${a.count})`)])];
   if(!contacts.length)lines.push('No identified contact activity this week.');
-  lines.push('Anonymous browsing is not attributed to a person. Activity is recorded for signed-in visitors.');
+  lines.push('Website traffic is counted separately from identified IDX activity.');
+ }else if(notification.kind==='daily'){
+  const contacts=site.daily_account_recap ? await accountRecap(db,await reportSiteIds(db,site),notification.period_start,notification.period_end) : [];
+  if (!site.daily_traffic && !contacts.length) return null;
+  const format = new Intl.DateTimeFormat('en-US',{dateStyle:'long',timeZone:site.timezone});
+  const date = format.format(new Date(notification.period_start));
+  subject=`Daily IDX recap — ${heading} — ${date}`;
+  lines=[`${heading} · ${date}`];
+  if (site.daily_traffic) lines.push(...await trafficLines(db,site,notification.period_start,notification.period_end));
+  if (site.daily_account_recap) {
+   const newAccounts=contacts.filter(contact=>contact.new_account);
+   const returning=contacts.filter(contact=>contact.returning_sign_ins);
+   lines.push(`New verified sign-ups: ${newAccounts.length}.`,...newAccounts.map(contact=>contactLabel(contact)));
+   lines.push(`Returning sign-ins: ${returning.reduce((total,contact)=>total+contact.returning_sign_ins,0)}.`,
+    ...returning.map(contact=>`${contactLabel(contact)} (${contact.returning_sign_ins})`));
+  }
  }else if(notification.kind==='signup'){
   const u=await db.prepare('SELECT email FROM sneak_consumer_users WHERE id=? AND site_id=? AND status=\'active\'').bind(notification.reference_id,site.id).first();
   if(!u)return null;
@@ -113,21 +190,40 @@ export async function renderOwnerNotification(db,notification,site,env={}){
  return {subject,text:lines.join('\n'),html:`<h2>${escape(subject)}</h2>${lines.filter(l=>l!=='View property: '+propertyUrl).map(l=>`<p>${escape(l)}</p>`).join('')}${propertyUrl?`<p><a href="${escape(propertyUrl)}">View property details</a></p>`:''}<p><a href="${dashboard}">View contacts and activity</a></p>`};
 }
 
+const contactLabel = contact => contact.name ? `${contact.name} — ${contact.email}` : contact.email;
+const storedDate = value => Date.parse(value.includes('T') ? value : value.replace(' ','T')+'Z');
+const notificationEnabled = (site,kind) => {
+ if (kind==='signup') return site.signup_notifications;
+ if (kind==='inquiry') return site.inquiry_notifications;
+ if (kind==='daily') return site.daily_traffic || site.daily_account_recap;
+ return site.weekly_digest;
+};
+
 export async function processOwnerNotifications({db,env,now=new Date(),dryRun=false,notificationId=null}){
  if(env.OWNER_NOTIFICATIONS_ENABLED!=='true')return {disabled:true};
  const nowIso=now.toISOString();
  if(!dryRun&&!notificationId)await db.prepare('DELETE FROM sneak_lead_rate_limits WHERE expires_at<?').bind(nowIso).run();
- const sites=(await rows(db.prepare(`SELECT s.id,s.site_name,p.*,a.status AS account_status,e.status AS entitlement_status,e.grace_until,e.expires_at FROM sneak_sites s JOIN sneak_accounts a ON a.id=s.account_id LEFT JOIN sneak_account_entitlements e ON e.account_id=a.id JOIN sneak_contact_settings p ON p.site_id=s.id WHERE s.status='active' AND a.status='active'`))).filter(s=>isAccountEntitled(s.account_status,s.entitlement_status,s.grace_until,now,s.expires_at));
+ if (!dryRun&&!notificationId) await db.prepare('DELETE FROM sneak_website_visit_buckets WHERE bucket_at<?').bind(now.getTime()-trafficRetentionMs).run();
+ const sites=(await rows(db.prepare(`SELECT s.id,s.site_key,s.site_name,p.*,a.status AS account_status,e.status AS entitlement_status,e.grace_until,e.expires_at FROM sneak_sites s JOIN sneak_accounts a ON a.id=s.account_id LEFT JOIN sneak_account_entitlements e ON e.account_id=a.id JOIN sneak_contact_settings p ON p.site_id=s.id WHERE s.status='active' AND a.status='active'`))).filter(s=>isAccountEntitled(s.account_status,s.entitlement_status,s.grace_until,now,s.expires_at));
  for(const site of sites){
-  if(notificationId||!site.weekly_digest)continue;
-  const period=weeklyWindow(now,site);
-  if(new Date(period.end)<new Date(site.created_at.endsWith('Z')?site.created_at:site.created_at.replace(' ','T')+'Z'))continue;
-  if(!dryRun)await db.prepare(`INSERT OR IGNORE INTO sneak_owner_notifications(id,site_id,kind,period_start,period_end) VALUES(?,?,'weekly',?,?)`).bind('weekly_'+site.id+'_'+period.key,site.id,period.start,period.end).run();
+  if(notificationId||dryRun)continue;
+  const windows=[];
+  if(site.weekly_digest) windows.push(['weekly',weeklyWindow(now,site)]);
+  if(notificationEnabled(site,'daily')) {
+   const period=dailyWindow(now,site.timezone);
+   const end=Date.parse(period.end);
+   if (now.getTime()-end>=5*60_000 && end>storedDate(site.updated_at)) windows.push(['daily',period]);
+  }
+  for (const [kind,period] of windows) {
+   if(Date.parse(period.end)<storedDate(site.created_at))continue;
+   await db.prepare(`INSERT OR IGNORE INTO sneak_owner_notifications(id,site_id,kind,period_start,period_end) VALUES(?,?,?,?,?)`)
+    .bind(kind+'_'+site.id+'_'+period.key,site.id,kind,period.start,period.end).run();
+  }
  }
  const pending=await rows(db.prepare(`SELECT n.* FROM sneak_owner_notifications n JOIN sneak_sites s ON s.id=n.site_id JOIN sneak_accounts a ON a.id=s.account_id WHERE n.processed_at IS NULL AND (? IS NULL OR n.id=?) AND s.status='active' AND a.status='active' ORDER BY n.created_at LIMIT 100`).bind(notificationId,notificationId));
  for(const n of pending){
   const config=sites.find(s=>s.id===n.site_id);if(!config)continue;
-  const enabled=n.kind==='signup'?config.signup_notifications:n.kind==='inquiry'?config.inquiry_notifications:config.weekly_digest;
+  const enabled=notificationEnabled(config,n.kind);
   const recipients=enabled?await rows(db.prepare(`SELECT DISTINCT lower(u.email) email FROM sneak_member_users u JOIN sneak_sites s ON s.account_id=u.account_id WHERE s.id=? AND u.status IN ('active','invited') AND u.role IN ('owner','admin')`).bind(n.site_id)):[];
   if(enabled&&!recipients.length)continue;
   if(!dryRun){
@@ -138,14 +234,18 @@ export async function processOwnerNotifications({db,env,now=new Date(),dryRun=fa
  const stats={pending:pending.length,due:due.length,sent:0,failed:0,dryRun};
  for(const d of due){
   const site=sites.find(s=>s.id===d.site_id);if(!site)continue;
-  const enabled=d.kind==='signup'?site.signup_notifications:d.kind==='inquiry'?site.inquiry_notifications:site.weekly_digest;
+  const enabled=notificationEnabled(site,d.kind);
   const recipient=await db.prepare(`SELECT u.id FROM sneak_member_users u JOIN sneak_sites s ON s.account_id=u.account_id WHERE s.id=? AND lower(u.email)=? AND u.status IN ('active','invited') AND u.role IN ('owner','admin')`).bind(d.site_id,d.recipient).first();
   const content=enabled&&recipient?await renderOwnerNotification(db,d,site,env):null;
   if(!content){if(!dryRun)await db.prepare("UPDATE sneak_owner_email_deliveries SET status='cancelled',last_error='NotificationNoLongerApplicable' WHERE id=?").bind(d.id).run();continue;}
   if(dryRun)continue;
   const claim=await db.prepare(`UPDATE sneak_owner_email_deliveries SET status='sending',attempts=attempts+1,claimed_at=? WHERE id=? AND attempts=? AND (status IN ('pending','failed') OR (status='sending' AND claimed_at<?))`).bind(nowIso,d.id,d.attempts,new Date(now-15*60000).toISOString()).run();
   if(!changes(claim))continue;
-  const result=await sendTransactionalEmail(env,{to:d.recipient,...content,customId:d.id});
+  const copy=site.notification_cc && await db.prepare(`SELECT MIN(recipient) AS first_recipient,
+    MAX(CASE WHEN lower(recipient)=lower(?) THEN 1 ELSE 0 END) AS cc_is_recipient
+    FROM sneak_owner_email_deliveries WHERE notification_id=?`).bind(site.notification_cc,d.notification_id).first();
+  const cc=copy?.first_recipient===d.recipient && !copy.cc_is_recipient ? site.notification_cc : undefined;
+  const result=await sendTransactionalEmail(env,{to:d.recipient,cc,...content,customId:d.id});
   await db.prepare(`UPDATE sneak_owner_email_deliveries SET status=?,sent_at=?,provider_message_id=?,last_error=?,next_attempt_at=?,attempts=? WHERE id=?`).bind(result.success?'sent':'failed',result.success?nowIso:null,result.providerMessageId||null,result.errorCode||null,new Date(now.getTime()+Math.min(360,5*2**d.attempts)*60000).toISOString(),result.success||result.retryable?d.attempts+1:5,d.id).run();
   stats[result.success?'sent':'failed']++;
  }

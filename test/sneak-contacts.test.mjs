@@ -2,7 +2,8 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {DatabaseSync} from 'node:sqlite';
 import {readFileSync,readdirSync} from 'node:fs';
-import {contactsApi,weeklyWindow,processOwnerNotifications,renderOwnerNotification} from '../sneak-shared/contacts.js';
+import {contactsApi,dailyWindow,weeklyWindow,processOwnerNotifications,renderOwnerNotification} from '../sneak-shared/contacts.js';
+import {websiteTraffic} from '../sneak-shared/website-traffic.js';
 import {handleInternalMail} from '../sneak-member/mailer.js';
 import {contactsDashboardScript} from '../sneak-shared/contacts-ui.js';
 import {matchNewListingsForAlert} from '../sneak-alerts/matcher.js';
@@ -50,12 +51,56 @@ test('weekly scheduling uses customer timezone across DST and does not run early
  const w=weeklyWindow(new Date('2026-11-06T22:01:00Z'),settings);
  assert.equal(w.end,'2026-11-06T22:00:00.000Z');assert.equal(w.start,'2026-10-30T21:00:00.000Z');
 });
+test('website visits include anonymous browsers and deduplicate visits within the report',async()=>{
+ const {sql,db}=fixture();
+ try {
+  sql.exec("UPDATE sneak_sites SET site_key='ursula-weinkauff' WHERE id='a'");
+  const endpoint='https://idx.example/idx/v1/website-visit';
+  const post=(browser,session,origin='https://ursulaweinkauff.com',extra={})=>servingWorker.fetch(
+   new Request(endpoint,{method:'POST',headers:{Origin:origin,...extra},body:browser+':'+session}),{DB:db});
+  const browser=crypto.randomUUID(), session=crypto.randomUUID();
+  assert.equal((await post(browser,session,'https://unrelated.example')).status,403);
+  assert.equal((await post('invalid',session)).status,400);
+  assert.equal((await post(crypto.randomUUID(),session,undefined,{'Sec-GPC':'1'})).status,204);
+  assert.equal((await post(browser,session)).status,204);
+  assert.equal((await post(browser,session)).status,204);
+  await post(browser,crypto.randomUUID());
+  await post(crypto.randomUUID(),crypto.randomUUID());
+  const totals=await websiteTraffic(db,'a',new Date(Date.now()-86_400_000).toISOString(),new Date(Date.now()+86_400_000).toISOString());
+  assert.deepEqual({...totals},{visits:3,visitors:2});
+ } finally {sql.close();}
+});
+
+test('end-of-day recap distinguishes verified sign-ups and returning sign-ins across the website keys',async()=>{
+ const {sql,db}=fixture();
+ try {
+  const period=dailyWindow(new Date('2026-11-02T05:05:00Z'),'America/New_York');
+  assert.equal(period.start,'2026-11-01T04:00:00.000Z');
+  assert.equal(period.end,'2026-11-02T05:00:00.000Z');
+  sql.exec("UPDATE sneak_sites SET site_key='ursula-weinkauff' WHERE id='a'");
+  sql.exec("INSERT INTO sneak_sites(id,account_id,site_key,site_name) VALUES('quick','a','ursulaweinkauff-com','Quick Search')");
+  login(sql,'old','quick','returning@example.com');
+  login(sql,'outside','b','outside@example.com');
+  sql.exec("INSERT INTO sneak_consumer_users(id,site_id,email) VALUES('new','a','new@example.com')");
+  sql.exec("UPDATE sneak_consumer_users SET status='active',activated_at='2026-11-02T04:45:00Z',last_login_at='2026-11-02T04:45:00Z' WHERE id='new'");
+  sql.exec("UPDATE sneak_consumer_users SET last_login_at='2026-11-02T04:46:00Z' WHERE id IN ('old','outside')");
+  const notification={kind:'daily',period_start:period.start,period_end:period.end};
+  const site={id:'a',site_key:'ursula-weinkauff',site_name:'A',timezone:'America/New_York',daily_account_recap:1};
+  const message=await renderOwnerNotification(db,notification,site);
+  assert.match(message.text,/New verified sign-ups: 1\.\nnew@example.com/);
+  assert.match(message.text,/Returning sign-ins: 1\.\nreturning@example.com/);
+  assert.doesNotMatch(message.text,/outside@example.com/);
+  assert.equal(await renderOwnerNotification(db,{...notification,period_start:'2026-11-03T05:00:00Z',period_end:'2026-11-04T05:00:00Z'},site),null);
+ } finally {sql.close();}
+});
 test('delivery outbox sends once, retries transient failure and respects settings changes',async()=>{
  const {sql,db}=fixture();try{
- sql.exec("UPDATE sneak_contact_settings SET weekly_digest=0");inquiry(sql);login(sql);
+ sql.exec("UPDATE sneak_contact_settings SET weekly_digest=0");
+ sql.exec("UPDATE sneak_contact_settings SET notification_cc='cc@example.com' WHERE site_id='a'");
+ inquiry(sql);login(sql);
  const now=new Date('2026-09-25T15:00:00Z');let sent=[];
  const testEnv={...env,MAILER:{fetch:async(url,opts)=>{sent.push(JSON.parse(opts.body));return Response.json({success:true,providerMessageId:'123'});}}};
- const result=await processOwnerNotifications({db,env:testEnv,now});assert.equal(result.sent,2);assert.ok(sent.every(x=>x.to==='a@example.com'));
+ const result=await processOwnerNotifications({db,env:testEnv,now});assert.equal(result.sent,2);assert.ok(sent.every(x=>x.to==='a@example.com' && x.cc==='cc@example.com'));
  assert.equal((await processOwnerNotifications({db,env:testEnv,now})).sent,0);
  inquiry(sql,'l2');const failure={...env,MAILER:{fetch:async()=>Response.json({success:false,retryable:true,errorCode:'Temporary'})}};
  assert.equal((await processOwnerNotifications({db,env:failure,now})).failed,1);
