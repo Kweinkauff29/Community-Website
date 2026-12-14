@@ -251,6 +251,21 @@ export default {
                 return await handleEmailStudioSendList(req, url, site, branding, env, allowedOrigin);
             }
 
+            // --- ROUTE: GET/POST /idx/v1/email-studio/drafts ---
+            if (url.pathname === '/idx/v1/email-studio/drafts' && req.method === 'GET') {
+                return await handleEmailStudioGetDrafts(site, env, allowedOrigin);
+            }
+            if (url.pathname === '/idx/v1/email-studio/drafts' && req.method === 'POST') {
+                return await handleEmailStudioSaveDraft(req, site, env, allowedOrigin);
+            }
+            const draftMatch = url.pathname.match(/^\/idx\/v1\/email-studio\/drafts\/([^/]+)$/);
+            if (draftMatch && req.method === 'GET') {
+                return await handleEmailStudioGetDraft(decodeURIComponent(draftMatch[1]), site, env, allowedOrigin);
+            }
+            if (draftMatch && req.method === 'DELETE') {
+                return await handleEmailStudioDeleteDraft(decodeURIComponent(draftMatch[1]), site, env, allowedOrigin);
+            }
+
             return jsonResponse({ error: 'NotFound', message: 'Endpoint not found.' }, 404, allowedOrigin);
         } catch (err) {
             console.error('Unhandled SNEAK Worker Error:', err);
@@ -903,7 +918,82 @@ async function handleEmailStudioSendList(req, url, site, branding, env, allowedO
         }
     }
 
-    return jsonResponse({ success: true, sent, failed, total: recipients.length }, 200, allowedOrigin);
+    if (body?.state && sent > 0) {
+        try {
+            const draftId = crypto.randomUUID();
+            const mode = String(body.state.mode || 'newsletter').slice(0, 32);
+            const listName = String(body.listName || '').slice(0, 120);
+            await env.DB.prepare(`
+                INSERT INTO ursula_email_drafts (id, title, mode, subject, state_json, status, list_name, view_url, updated_at)
+                VALUES (?, ?, ?, ?, ?, 'sent', ?, ?, datetime('now'))
+            `).bind(draftId, subject, mode, subject, JSON.stringify(body.state), listName, viewUrl).run();
+        } catch {}
+    }
+
+    return jsonResponse({ success: true, sent, failed, total: recipients.length, viewUrl }, 200, allowedOrigin);
+}
+
+async function handleEmailStudioGetDrafts(site, env, allowedOrigin) {
+    if (site.site_key !== 'ursula-weinkauff') {
+        return jsonResponse({ error: 'Forbidden' }, 403, allowedOrigin);
+    }
+    const rows = await env.DB.prepare(`
+        SELECT id, title, mode, subject, status, list_name, view_url, updated_at
+        FROM ursula_email_drafts
+        ORDER BY updated_at DESC
+        LIMIT 50
+    `).all();
+    return jsonResponse({ success: true, drafts: rows.results || [] }, 200, allowedOrigin, 'no-store');
+}
+
+async function handleEmailStudioGetDraft(draftId, site, env, allowedOrigin) {
+    if (site.site_key !== 'ursula-weinkauff') {
+        return jsonResponse({ error: 'Forbidden' }, 403, allowedOrigin);
+    }
+    const row = await env.DB.prepare(`
+        SELECT id, title, mode, subject, state_json, status, list_name, view_url, updated_at
+        FROM ursula_email_drafts
+        WHERE id = ?
+    `).bind(draftId).first();
+    if (!row) return jsonResponse({ error: 'NotFound', message: 'Draft not found.' }, 404, allowedOrigin);
+    let state = {};
+    try { state = JSON.parse(row.state_json); } catch {}
+    return jsonResponse({ success: true, draft: { ...row, state } }, 200, allowedOrigin, 'no-store');
+}
+
+async function handleEmailStudioSaveDraft(req, site, env, allowedOrigin) {
+    if (site.site_key !== 'ursula-weinkauff') {
+        return jsonResponse({ error: 'Forbidden' }, 403, allowedOrigin);
+    }
+    let body;
+    try { body = await req.json(); } catch { return jsonResponse({ error: 'InvalidBody' }, 400, allowedOrigin); }
+    const id = String(body?.id || '').trim() || crypto.randomUUID();
+    const title = String(body?.title || body?.subject || 'Untitled Email Draft').trim().slice(0, 160);
+    const mode = String(body?.mode || body?.state?.mode || 'newsletter').slice(0, 32);
+    const subject = String(body?.subject || '').trim().slice(0, 250);
+    const stateJson = JSON.stringify(body?.state || {});
+    if (stateJson.length > 250000) {
+        return jsonResponse({ error: 'PayloadTooLarge' }, 400, allowedOrigin);
+    }
+    await env.DB.prepare(`
+        INSERT INTO ursula_email_drafts (id, title, mode, subject, state_json, status, updated_at)
+        VALUES (?, ?, ?, ?, ?, 'draft', datetime('now'))
+        ON CONFLICT(id) DO UPDATE SET
+          title = excluded.title,
+          mode = excluded.mode,
+          subject = excluded.subject,
+          state_json = excluded.state_json,
+          updated_at = datetime('now')
+    `).bind(id, title, mode, subject, stateJson).run();
+    return jsonResponse({ success: true, id, title }, 200, allowedOrigin);
+}
+
+async function handleEmailStudioDeleteDraft(draftId, site, env, allowedOrigin) {
+    if (site.site_key !== 'ursula-weinkauff') {
+        return jsonResponse({ error: 'Forbidden' }, 403, allowedOrigin);
+    }
+    await env.DB.prepare("DELETE FROM ursula_email_drafts WHERE id = ?").bind(draftId).run();
+    return jsonResponse({ success: true }, 200, allowedOrigin);
 }
 
 /**
