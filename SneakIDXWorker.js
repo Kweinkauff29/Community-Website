@@ -84,9 +84,13 @@ export default {
             }, 200, '*');
         }
 
-        // 2b. Public HMAC-signed Unsubscribe for Email Studio
+        // 2b. Public HMAC-signed Unsubscribe & Browser View for Email Studio
         if (url.pathname === '/idx/v1/email-studio/unsubscribe' && req.method === 'GET') {
             return await handleEmailStudioUnsubscribe(url, env);
+        }
+        const studioViewMatch = url.pathname.match(/^\/idx\/v1\/email-studio\/view\/([a-zA-Z0-9-]+)$/);
+        if (studioViewMatch && req.method === 'GET') {
+            return await handleEmailStudioView(studioViewMatch[1], env);
         }
 
         const buyerPortal = matchBuyerPortal(url.pathname);
@@ -670,6 +674,9 @@ async function handleEmailStudioSendTest(req, site, branding, env, allowedOrigin
     const fromName = branding?.display_name || site?.site_name || 'Ursula Weinkauff';
     const replyEmail = branding?.email || 'Ursula@Focus-RealEstate.com';
     const replyTo = `${fromName} <${replyEmail}>`;
+    const workerOrigin = new URL(req.url).origin;
+    const viewUrl = await saveEmailSnapshot(subject, html, workerOrigin, env);
+    const emailHtml = html.replace(/\{\{view_in_browser_url\}\}/g, viewUrl);
 
     const sent = [];
     const failed = [];
@@ -677,7 +684,7 @@ async function handleEmailStudioSendTest(req, site, branding, env, allowedOrigin
         const res = await env.OWNER_NOTIFIER.sendStudioTestEmail({
             to: email,
             subject,
-            html,
+            html: emailHtml,
             text: String(body?.text || 'View this email in an HTML-capable email client or visit https://ursulaweinkauff.com'),
             fromName,
             replyTo
@@ -689,7 +696,35 @@ async function handleEmailStudioSendTest(req, site, branding, env, allowedOrigin
     if (!sent.length) {
         return jsonResponse({ success: false, error: 'DeliveryFailed', failed }, 502, allowedOrigin);
     }
-    return jsonResponse({ success: true, sent, failed }, 200, allowedOrigin);
+    return jsonResponse({ success: true, sent, failed, viewUrl }, 200, allowedOrigin);
+}
+
+async function saveEmailSnapshot(subject, rawHtml, workerOrigin, env) {
+    const id = crypto.randomUUID();
+    const viewUrl = `${workerOrigin}/idx/v1/email-studio/view/${id}`;
+    if (!env.DB) return viewUrl;
+    const publicHtml = String(rawHtml || '')
+        .replace(/\{\{view_in_browser_url\}\}/g, viewUrl)
+        .replace(/\{\{unsubscribe_url\}\}/g, 'https://ursulaweinkauff.com')
+        .replace(/\{\{first_name\}\}/g, 'Friend');
+    try {
+        await env.DB.prepare(
+            "INSERT INTO ursula_email_snapshots (id, subject, html) VALUES (?, ?, ?)"
+        ).bind(id, String(subject || '').slice(0, 250), publicHtml).run();
+    } catch {}
+    return viewUrl;
+}
+
+async function handleEmailStudioView(snapshotId, env) {
+    if (!env.DB) return new Response('Unavailable', { status: 503 });
+    const row = await env.DB.prepare("SELECT html FROM ursula_email_snapshots WHERE id = ?").bind(snapshotId).first();
+    if (!row || !row.html) {
+        return new Response('Email snapshot not found.', { status: 404, headers: { 'Content-Type': 'text/plain' } });
+    }
+    return new Response(row.html, {
+        status: 200,
+        headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'public, max-age=3600' }
+    });
 }
 
 async function signStudioUnsubscribe(email, env) {
@@ -839,6 +874,7 @@ async function handleEmailStudioSendList(req, url, site, branding, env, allowedO
     const fromName = branding?.display_name || 'Ursula Weinkauff';
     const replyTo = `${fromName} <${branding?.email || 'Ursula@Focus-RealEstate.com'}>`;
     const workerOrigin = url.origin;
+    const viewUrl = await saveEmailSnapshot(subject, html, workerOrigin, env);
 
     let sent = 0;
     let failed = 0;
@@ -849,6 +885,7 @@ async function handleEmailStudioSendList(req, url, site, branding, env, allowedO
             const unsubUrl = `${workerOrigin}/idx/v1/email-studio/unsubscribe?email=${encodeURIComponent(r.email)}&sig=${sig}`;
             const personalized = html
                 .replace(/\{\{first_name\}\}/g, r.first_name || 'Friend')
+                .replace(/\{\{view_in_browser_url\}\}/g, viewUrl)
                 .replace(/\{\{unsubscribe_url\}\}/g, unsubUrl);
             const res = await env.OWNER_NOTIFIER.sendStudioTestEmail({
                 to: r.email,
