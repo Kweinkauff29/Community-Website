@@ -172,7 +172,7 @@ function providerFailure({ status = 'failed', errorCode = 'DeliveryFailed', retr
  * Provider configuration and every provider response are fail closed; there is
  * no simulated-success adapter in a runtime path.
  */
-export async function sendTransactionalEmail(env, { to, cc, subject, html, text, from, customId, sandbox = false }) {
+export async function sendTransactionalEmail(env, { to, cc, subject, html, text, from, replyTo, customId, sandbox = false }) {
     if (cc !== undefined && (typeof cc !== 'string' || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cc))) {
         return providerFailure({errorCode:'InvalidCcConfiguration',retryable:false});
     }
@@ -213,6 +213,10 @@ export async function sendTransactionalEmail(env, { to, cc, subject, html, text,
             message.TrackOpens = 'disabled';
         }
         if (copy) message.Cc = [{ Email: copy }];
+        if (replyTo) {
+            const rt = parseFromAddress(replyTo, sender.name);
+            message.ReplyTo = { Email: rt.email, Name: rt.name };
+        }
         // Temporary platform monitoring, controlled only by the sending worker.
         const bcc = String(env?.EMAIL_BCC || '').trim();
         if (bcc && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(bcc)) {

@@ -203,6 +203,11 @@ export default {
                 return await handleLeadSubmission(req, site, env, ctx, allowedOrigin);
             }
 
+            // --- ROUTE: POST /idx/v1/email-studio/send-test ---
+            if (url.pathname === '/idx/v1/email-studio/send-test' && req.method === 'POST') {
+                return await handleEmailStudioSendTest(req, site, branding, env, allowedOrigin);
+            }
+
             return jsonResponse({ error: 'NotFound', message: 'Endpoint not found.' }, 404, allowedOrigin);
         } catch (err) {
             console.error('Unhandled SNEAK Worker Error:', err);
@@ -587,6 +592,65 @@ async function handleBootstrap(req, url, env) {
         searchUrl: `/search/?site=${encodeURIComponent(siteRecord.site_key)}`,
         hostPageUrl
     }, 200, effectiveOrigin);
+}
+
+async function handleEmailStudioSendTest(req, site, branding, env, allowedOrigin) {
+    if (env.WEBSITE_VISIT_LIMIT) {
+        const ip = req.headers.get('CF-Connecting-IP') || 'unknown';
+        try {
+            const rl = await env.WEBSITE_VISIT_LIMIT.limit({ key: `email-studio-test:${site.site_key}:${ip}` });
+            if (!rl.success) {
+                return jsonResponse({ error: 'RateLimited', message: 'Too many test emails sent. Please wait a minute.' }, 429, allowedOrigin);
+            }
+        } catch {}
+    }
+
+    if (!env.OWNER_NOTIFIER || typeof env.OWNER_NOTIFIER.sendStudioTestEmail !== 'function') {
+        return jsonResponse({ error: 'MailerUnavailable', message: 'Email delivery service is not configured.' }, 503, allowedOrigin);
+    }
+
+    let body;
+    try {
+        body = await req.json();
+    } catch {
+        return jsonResponse({ error: 'InvalidBody', message: 'JSON body required.' }, 400, allowedOrigin);
+    }
+
+    const rawTo = Array.isArray(body?.to) ? body.to : String(body?.to || '').split(',');
+    const recipients = [...new Set(rawTo.map((e) => String(e).trim()).filter((e) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e)))];
+    if (!recipients.length || recipients.length > 5) {
+        return jsonResponse({ error: 'InvalidRecipients', message: 'Provide between 1 and 5 valid recipient email addresses.' }, 400, allowedOrigin);
+    }
+
+    const subject = String(body?.subject || 'Featured Southwest Florida Listings').trim().slice(0, 250);
+    const html = String(body?.html || '');
+    if (!html || html.length > 200000) {
+        return jsonResponse({ error: 'InvalidHtml', message: 'Email HTML is required and must be under 200KB.' }, 400, allowedOrigin);
+    }
+
+    const fromName = branding?.display_name || site?.site_name || 'Ursula Weinkauff';
+    const replyEmail = branding?.email || 'Ursula@Focus-RealEstate.com';
+    const replyTo = `${fromName} <${replyEmail}>`;
+
+    const sent = [];
+    const failed = [];
+    for (const email of recipients) {
+        const res = await env.OWNER_NOTIFIER.sendStudioTestEmail({
+            to: email,
+            subject,
+            html,
+            text: String(body?.text || 'View this email in an HTML-capable email client or visit https://ursulaweinkauff.com'),
+            fromName,
+            replyTo
+        });
+        if (res?.success) sent.push(email);
+        else failed.push({ email, errorCode: res?.errorCode || 'DeliveryFailed' });
+    }
+
+    if (!sent.length) {
+        return jsonResponse({ success: false, error: 'DeliveryFailed', failed }, 502, allowedOrigin);
+    }
+    return jsonResponse({ success: true, sent, failed }, 200, allowedOrigin);
 }
 
 /**

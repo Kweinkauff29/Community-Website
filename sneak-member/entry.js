@@ -8,6 +8,27 @@ export class OwnerNotifier extends WorkerEntrypoint {
   if (typeof notificationId !== 'string' || !/^(inquiry|signup)_[a-zA-Z0-9_-]{1,150}$/.test(notificationId)) return {invalid:true};
   return processOwnerNotifications({db:this.env.DB,env:this.env,notificationId});
  }
+
+ async sendStudioTestEmail({ to, subject, html, text, fromName, replyTo }) {
+  if (typeof to !== 'string' || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to) ||
+      typeof subject !== 'string' || subject.length > 250 ||
+      typeof html !== 'string' || html.length > 200000) {
+   return { success: false, status: 'failed', errorCode: 'InvalidStudioTestEmail' };
+  }
+  const baseFrom = this.env?.EMAIL_FROM || 'no-reply@ccorealtors.org';
+  const match = String(baseFrom).match(/<([^>]+)>/);
+  const senderEmail = match ? match[1].trim() : String(baseFrom).trim();
+  const safeName = String(fromName || 'Ursula Weinkauff').replace(/[<>]/g, '').trim() || 'Ursula Weinkauff';
+  return sendTransactionalEmail(this.env, {
+   to,
+   subject,
+   html,
+   text: typeof text === 'string' ? text.slice(0, 10000) : 'View this email in an HTML-capable email client.',
+   from: `${safeName} <${senderEmail}>`,
+   replyTo: replyTo || undefined,
+   customId: 'SNEAK-EMAIL-STUDIO-TEST'
+  });
+ }
 }
 
 // Only the alert Worker can call this named service binding.
