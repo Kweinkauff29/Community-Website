@@ -19,11 +19,13 @@ Use the normal Cloudflare secret process separately for each Worker. Never copy 
 
 | Worker | Required secrets | Non-secret sender configuration |
 | --- | --- | --- |
-| Member | `MAILJET_API_KEY`, `MAILJET_SECRET_KEY` | `EMAIL_FROM` |
-| Consumer | `MAILJET_API_KEY`, `MAILJET_SECRET_KEY` | `EMAIL_FROM` |
-| Alerts | `MAILJET_API_KEY`, `MAILJET_SECRET_KEY`, `SNEAK_ALERT_UNSUBSCRIBE_SECRET` | `EMAIL_FROM` |
+| Member | `MAILJET_API_KEY`, `MAILJET_SECRET_KEY`, `SNEAK_MAILER_SECRET` | `EMAIL_FROM`, `OWNER_NOTIFICATIONS_ENABLED` |
+| Consumer | `SNEAK_MAILER_SECRET` (same staging value as Member) | `SNEAK_SERVING_URL` |
+| Alerts | `SNEAK_ALERT_UNSUBSCRIBE_SECRET` | `ALERTS_WORKER_URL`, `SNEAK_SERVING_URL` |
 
-After an authorized operator supplies values interactively, deploy only the affected staging Worker and confirm its health endpoint. Configuration is not delivery proof.
+The staging configurations relay buyer sign-in mail, saved-search alerts, and owner notifications through the staging Member Worker. Keep `OWNER_NOTIFICATIONS_ENABLED` off until a staging test tenant has a controlled lead destination. Confirm the staging Worker versions and sender settings before sending to an approved inbox.
+
+For a repeatable local check, run `node --test --test-name-pattern "local staging completes" test/sneak-contacts.test.mjs`. It uses a fresh SQLite database and captures test messages without contacting an email provider. It exercises sign-in, returning sign-in, saved-search persistence, ASAP and daily alerts, unsubscribe, and inquiry delivery through the local outbox. Hosted inbox receipt requires a separate check.
 
 ## Readiness evidence
 

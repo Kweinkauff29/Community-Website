@@ -1723,6 +1723,20 @@
       color: var(--text);
       line-height: 1.3;
     }
+    .card-detail-trigger {
+      font-family: inherit;
+      display: block;
+      width: 100%;
+      padding: 0;
+      border: 0;
+      background: transparent;
+      text-align: left;
+      cursor: pointer;
+    }
+    .card-detail-trigger:focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 2px;
+    }
 
     .card-details {
       display: flex;
@@ -2134,6 +2148,11 @@
       min-height: 90px;
       resize: vertical;
     }
+    .contact-consent {
+      display: flex;
+      align-items: flex-start;
+      gap: 8px;
+    }
 
     .send-btn {
       background: var(--primary);
@@ -2419,11 +2438,23 @@
       pointer-events: none;
       transition: opacity 0.25s ease;
     }
-    .consumer-modal-overlay.open {
+    .consumer-modal-overlay.open,
+    #consumerAuthModal[open] {
       opacity: 1;
       visibility: visible;
       pointer-events: auto;
     }
+    #consumerAuthModal {
+      display: none;
+      margin: 0;
+      width: 100%;
+      max-width: none;
+      max-height: none;
+      border: 0;
+      color: inherit;
+    }
+    #consumerAuthModal[open] { display: flex; }
+    #consumerAuthModal::backdrop { background: transparent; }
     .consumer-modal-card {
       background: #ffffff;
       border-radius: 16px;
@@ -2438,7 +2469,8 @@
       transform: translateY(12px);
       transition: transform 0.25s ease;
     }
-    .consumer-modal-overlay.open .consumer-modal-card {
+    .consumer-modal-overlay.open .consumer-modal-card,
+    #consumerAuthModal[open] .consumer-modal-card {
       transform: translateY(0);
     }
     .consumer-modal-close {
@@ -3732,24 +3764,32 @@
   <!-- Contact / Lead Inquiry Modal -->
   <div class="contact-overlay" id="contactOverlay">
     <div class="contact-modal">
-      <button class="contact-close" id="contactClose">&times;</button>
+      <button class="contact-close" id="contactClose" type="button" aria-label="Close inquiry">&times;</button>
       <h3 style="font-size:1.2rem;font-weight:700;color:var(--text);">Inquire About Property</h3>
       <div id="contactAgentLabel" style="font-size:0.85rem;color:var(--text-muted);margin-top:4px;"></div>
       
       <form class="contact-form" id="contactForm">
-        <label>Your Name *</label>
-        <input type="text" id="contactName" required placeholder="Full Name">
+        <label for="contactName">Your Name *</label>
+        <input type="text" id="contactName" required placeholder="Full Name" autocomplete="name">
         
-        <label>Your Email *</label>
-        <input type="email" id="contactEmail" required placeholder="email@example.com">
+        <label for="contactEmail">Your Email *</label>
+        <input type="email" id="contactEmail" required placeholder="email@example.com" autocomplete="email">
         
-        <label>Your Phone</label>
-        <input type="tel" id="contactPhone" placeholder="(555) 000-0000">
+        <label for="contactPhone">Your Phone</label>
+        <input type="tel" id="contactPhone" placeholder="(555) 000-0000" autocomplete="tel">
         
-<label for="contactIntent">I would like to</label><select id="contactIntent"><option value="property_inquiry">Learn more about this property</option><option value="schedule_tour">Schedule a tour</option><option value="contact_agent">Speak with an agent</option></select>
-        <label>Message</label>
+        <label for="contactIntent">I would like to</label>
+        <select id="contactIntent">
+          <option value="property_inquiry">Learn more about this property</option>
+          <option value="schedule_tour">Schedule a tour</option>
+          <option value="contact_agent">Speak with an agent</option>
+        </select>
+        <label for="contactMessage">Message</label>
         <textarea id="contactMessage" placeholder="I am interested in this property and would like more information..."></textarea>
-        
+        <label class="contact-consent">
+          <input type="checkbox" id="contactConsent" required>
+          <span id="contactConsentLabel">I agree to be contacted about this request.</span>
+        </label>
         <button type="submit" class="send-btn" id="contactSubmitBtn">
           <i class="fas fa-paper-plane"></i> Submit Inquiry
         </button>
@@ -3758,16 +3798,16 @@
   </div>
 
   <!-- Consumer Auth Modal (Phase 7.3C1A) -->
-  <div class="consumer-modal-overlay" id="consumerAuthModal">
+  <dialog class="consumer-modal-overlay" id="consumerAuthModal" aria-labelledby="consumerAuthTitle" aria-describedby="consumerAuthSub">
     <div class="consumer-modal-card">
-      <button class="consumer-modal-close" id="consumerAuthClose">&times;</button>
+      <button class="consumer-modal-close" id="consumerAuthClose" type="button" aria-label="Close sign-in">&times;</button>
       <div class="consumer-modal-title" id="consumerAuthTitle"><i class="fas fa-heart" style="color:var(--hot, #ef4444);margin-right:6px"></i> Sign in or create an account</div>
       <div class="consumer-modal-sub" id="consumerAuthSub">Sign in with your email to keep your saved favorites synced across all your devices. No password needed.</div>
       
       <form id="consumerAuthForm">
         <div class="consumer-form-group">
           <label for="consumerEmailInput">Email Address</label>
-          <input type="email" id="consumerEmailInput" class="consumer-input" placeholder="you@example.com" required autocomplete="email">
+          <input type="email" id="consumerEmailInput" class="consumer-input" placeholder="you@example.com" required autocomplete="email" autofocus>
         </div>
 <p style="font-size:12px;color:#64748b">By signing in, you agree to share your property views, saved homes, and inquiries with this website’s real estate team so they can assist you.</p>
         <button type="submit" class="consumer-btn-primary" id="consumerSubmitBtn">
@@ -3777,7 +3817,7 @@
 
       <div class="consumer-auth-status" id="consumerAuthStatus" role="status" aria-live="polite"></div>
     </div>
-  </div>
+  </dialog>
 
   <!-- Save Search Modal (Phase 7.3C1B) -->
   <div class="consumer-modal-overlay" id="saveSearchModal">
@@ -4267,7 +4307,7 @@
         sub = customHeading;
       } else if (openHouses) {
         title = city ? `Open Houses in ${city}, FL` : 'Upcoming Open Houses';
-        sub = city ? `Tour open houses in ${city}, FL this weekend` : 'Tour scheduled open houses this weekend';
+        sub = city ? `Tour upcoming open houses in ${city}, FL` : 'Tour upcoming open houses';
       } else if (featured || filterAgentMlsId) {
         const agentName = tenantConfig?.displayName || 'Ursula Weinkauff';
         title = `Featured Listings by ${agentName}`;
@@ -5599,7 +5639,7 @@
               <span class="card-price">${escapeHtml(fmt.format(item.ListPrice || 0))}</span>
               <button class="card-save-btn ${isSaved ? 'saved' : ''}" onclick="event.stopPropagation();toggleSave('${escapeHtml(item.ListingKey)}')" title="${isSaved ? 'Unsave property' : 'Save property'}" aria-label="${isSaved ? 'Unsave property' : 'Save property'}" aria-pressed="${isSaved}"><i class="${isSaved ? 'fas' : 'far'} fa-heart"></i></button>
             </div>
-            <div class="card-address" title="${addressLine}">${addressLine}</div>
+            <button type="button" class="card-address card-detail-trigger" title="${addressLine}" aria-label="View details for ${addressLine}">${addressLine}</button>
             ${detailsHtml}
             <div class="card-footer-row">
               <div class="card-agent-name">${escapeHtml(item.ListAgentFullName || item.ListOfficeName || '')}</div>
@@ -5629,8 +5669,9 @@
         // Card <-> Marker Highlight Listeners
         card.addEventListener('mouseenter', () => highlightMarker(item.ListingKey, true));
         card.addEventListener('mouseleave', () => highlightMarker(item.ListingKey, false));
-        card.addEventListener('focus', () => highlightMarker(item.ListingKey, true));
-        card.addEventListener('blur', () => highlightMarker(item.ListingKey, false));
+        const detailTrigger = card.querySelector('.card-detail-trigger');
+        detailTrigger.addEventListener('focus', () => highlightMarker(item.ListingKey, true));
+        detailTrigger.addEventListener('blur', () => highlightMarker(item.ListingKey, false));
 
         card.onclick = () => openDetailByKey(item.ListingKey, item);
         grid.appendChild(card);
@@ -6037,12 +6078,13 @@
       renderDetailRecord(optimistic, { loading: true });
       setDetailActionAvailability(false);
       updateDetailCompareButton();
-      document.getElementById('detailOverlay').style.display = 'flex';
+      const detailOverlay = document.getElementById('detailOverlay');
+      if (detailOverlay.style.display !== 'flex') detailReturnFocus = document.activeElement;
+      detailOverlay.style.display = 'flex';
+      document.getElementById('detailClose').focus({preventScroll: true});
       if (EXPAND_EMBEDDED_DETAIL) {
-        detailReturnFocus = document.activeElement;
         document.body.classList.add('idx-detail-flow');
         clearTimeout(mapMoveDebounceTimer);
-        document.getElementById('detailClose').focus({preventScroll:true});
         updateAdaptiveEmbedHeight();
       }
       document.getElementById('detailScrollRegion').scrollTop = 0;
@@ -7185,23 +7227,21 @@
       function closeDetail() {
         detailRequests.cancel();
         document.getElementById('detailOverlay').style.display = 'none';
+        const contact = document.getElementById('contactOverlay');
+        contact.style.display = 'none';
         if (detailContactAnchor) {
-          const contact = document.getElementById('contactOverlay');
-          contact.style.display = 'none';
           detailContactAnchor.replaceWith(contact);
           detailContactAnchor = null;
         }
         document.body.classList.remove('idx-detail-flow');
-        if (EXPAND_EMBEDDED_DETAIL) {
-          updateAdaptiveEmbedHeight();
-          detailReturnFocus?.focus({preventScroll:true});
-          detailReturnFocus = null;
-        }
+        if (EXPAND_EMBEDDED_DETAIL) updateAdaptiveEmbedHeight();
+        detailReturnFocus?.focus({preventScroll: true});
+        detailReturnFocus = null;
       }
       document.getElementById('detailClose').onclick = closeDetail;
       document.getElementById('detailBack').onclick = closeDetail;
       document.addEventListener('keydown', event => {
-        if (event.key === 'Escape' && document.body.classList.contains('idx-detail-flow') &&
+        if (event.key === 'Escape' && document.getElementById('detailOverlay').style.display === 'flex' &&
             document.getElementById('contactOverlay').style.display !== 'flex' && event.target.closest('#detailOverlay')) closeDetail();
       });
 
@@ -7215,12 +7255,16 @@
           document.querySelector('#detailScrollRegion .detail-end').before(contact);
         }
         contact.style.display = 'flex';
-        if (EXPAND_EMBEDDED_DETAIL) contact.querySelector('input')?.focus();
+        document.getElementById('contactName').focus();
       };
-      document.getElementById('contactClose').onclick = () => {
-        document.getElementById('contactOverlay').style.display = 'none';
-        if (EXPAND_EMBEDDED_DETAIL) document.getElementById('detailContactBtn').focus();
-      };
+      document.getElementById('contactClose').onclick = closeContact;
+      document.getElementById('contactOverlay').addEventListener('keydown', event => {
+        if (event.key === 'Escape') {
+          event.preventDefault();
+          event.stopPropagation();
+          closeContact();
+        }
+      });
       document.getElementById('contactForm').onsubmit = handleLeadSubmit;
 
       // Saved Cart Toggle
@@ -7237,6 +7281,23 @@
       
       const authClose = document.getElementById('consumerAuthClose');
       if (authClose) authClose.onclick = closeConsumerAuthModal;
+      const authDialog = document.getElementById('consumerAuthModal');
+      authDialog.addEventListener('keydown', event => {
+        if (event.key !== 'Tab') return;
+        const controls = [...authDialog.querySelectorAll('button:not(:disabled), input:not(:disabled)')];
+        const first = controls[0];
+        const last = controls.at(-1);
+        if (event.shiftKey ? document.activeElement === first : document.activeElement === last) {
+          event.preventDefault();
+          (event.shiftKey ? last : first).focus();
+        }
+      });
+      authDialog.addEventListener('close', () => {
+        if (document.activeElement !== document.body) return;
+        const fallback = [authBtn, document.getElementById('consumerEmbeddedAccountBtn')]
+          .find(button => button?.getClientRects().length);
+        fallback?.focus({preventScroll: true});
+      });
       
       const savedBtn = document.getElementById('consumerSavedBtn');
       if (savedBtn) savedBtn.onclick = () => document.getElementById('cartPanel').classList.toggle('open');
@@ -7351,7 +7412,9 @@
       };
       const publicSharedListClose = document.getElementById('publicSharedListClose');
       if (publicSharedListClose) publicSharedListClose.onclick = () => document.getElementById('publicSharedListModal').classList.remove('open');
-      document.addEventListener('keydown', event => { if (event.key === 'Escape') closeCompareModal(); });
+      document.addEventListener('keydown', event => {
+        if (event.key === 'Escape' && !authDialog.open) closeCompareModal();
+      });
 
       if (compactPageSize) {
         narrowResults.addEventListener('change', () => {
@@ -7430,19 +7493,28 @@
       renderDrawerSubtypes();
     }
 
+    function closeContact() {
+      document.getElementById('contactOverlay').style.display = 'none';
+      document.getElementById('detailContactBtn').focus();
+    }
+
     async function handleLeadSubmit(e) {
       e.preventDefault();
+      const consent = document.getElementById('contactConsent');
+      if (!consent.reportValidity()) return;
       const submitBtn = document.getElementById('contactSubmitBtn');
       submitBtn.disabled = true;
       submitBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Submitting...';
 
+      const consentNote = 'Contact consent: ' + document.getElementById('contactConsentLabel').textContent.trim() + '\n';
+      const message = document.getElementById('contactMessage').value.trim();
       const payload = {
         siteKey: SITE_KEY,
         listingKey: currentDetail?.ListingKey || null,
         name: document.getElementById('contactName').value.trim(),
         email: document.getElementById('contactEmail').value.trim(),
         phone: document.getElementById('contactPhone').value.trim(),
-        message: document.getElementById('contactMessage').value.trim(),
+        message: consentNote + message.slice(0, 2000 - consentNote.length),
         leadType: document.getElementById('contactIntent').value
       };
 
@@ -7455,10 +7527,10 @@
 
         const resData = await res.json().catch(() => ({}));
 
-        if (res.ok) {
+        if (res.ok && resData.success === true) {
           alert('Thank you! Your inquiry has been sent to ' + (tenantConfig?.displayName || 'the agent') + '.');
-          document.getElementById('contactOverlay').style.display = 'none';
           document.getElementById('contactForm').reset();
+          closeContact();
 
           // Non-blocking Activity Ingestion: inquiry_submitted for authenticated buyers
           if (consumerSessionToken && resData?.leadId) {
@@ -7576,6 +7648,8 @@
 
     function openConsumerAuthModal() {
       if (!consumerAuthEnabled) return;
+      const dialog = document.getElementById('consumerAuthModal');
+      if (dialog.open) return;
       if (!sessionStorage.getItem('ccor_pending_list_action_' + SITE_KEY)) {
         const title = document.getElementById('consumerAuthTitle');
         const sub = document.getElementById('consumerAuthSub');
@@ -7588,13 +7662,11 @@
         statusEl.textContent = '';
         statusEl.style.display = 'none';
       }
-      document.getElementById('consumerAuthModal').classList.add('open');
-      const emailInput = document.getElementById('consumerEmailInput');
-      if (emailInput) setTimeout(() => emailInput.focus(), 50);
+      dialog.showModal();
     }
 
     function closeConsumerAuthModal() {
-      document.getElementById('consumerAuthModal').classList.remove('open');
+      document.getElementById('consumerAuthModal').close();
     }
 
     function openConsumerAccountModal() {

@@ -7,6 +7,7 @@ import {websiteTraffic} from '../sneak-shared/website-traffic.js';
 import {handleInternalMail} from '../sneak-member/mailer.js';
 import {contactsDashboardScript} from '../sneak-shared/contacts-ui.js';
 import {matchNewListingsForAlert} from '../sneak-alerts/matcher.js';
+import alertWorker, {processAlerts} from '../sneak-alerts/worker.js';
 import servingWorker, {handleHostedPortal} from '../SneakIDXWorker.js';
 function fixture(){
  const sql=new DatabaseSync(':memory:');sql.exec('PRAGMA foreign_keys=ON');
@@ -23,6 +24,14 @@ function fixture(){
 function inquiry(sql,id='l1',site='a',email='buyer@example.com'){sql.prepare("INSERT INTO sneak_leads(id,site_id,name,email,message,lead_type) VALUES(?,?,?,?,?,'schedule_tour')").run(id,site,'Buyer',email,'Please show me the home');}
 function login(sql,id='u1',site='a',email='buyer@example.com'){sql.prepare('INSERT INTO sneak_consumer_users(id,site_id,email) VALUES(?,?,?)').run(id,site,email);sql.prepare("UPDATE sneak_consumer_users SET status='active',activated_at='2026-09-25T10:00:00Z',last_login_at='2026-09-25T10:00:00Z' WHERE id=?").run(id);}
 const env={OWNER_NOTIFICATIONS_ENABLED:'true',SNEAK_MAILER_SECRET:'test-secret',MAILER:{fetch:async()=>Response.json({success:true,providerMessageId:'123'})}};
+test('serving and alerts entry modules export only their Worker handlers', async () => {
+ const entries = await Promise.all([import('../sneak-idx-entry.js'), import('../sneak-alerts/entry.js')]);
+ for (const entry of entries) {
+  assert.deepEqual(Object.keys(entry), ['default']);
+  assert.equal(typeof entry.default.fetch, 'function');
+ }
+ assert.equal(typeof entries[1].default.scheduled, 'function');
+});
 test('canonical migration and triggers merge inquiries with verified login only within a tenant',()=>{
  const {sql}=fixture();try{inquiry(sql);login(sql);login(sql,'u2','b');
  assert.equal(sql.prepare('SELECT count(*) n FROM sneak_contacts').get().n,2);
@@ -64,6 +73,12 @@ test('website visits include anonymous browsers and deduplicate visits within th
   assert.equal((await post(crypto.randomUUID(),session,undefined,{'Sec-GPC':'1'})).status,204);
   assert.equal((await post(browser,session)).status,204);
   assert.equal((await post(browser,session)).status,204);
+  for (const origin of ['https://focus-realestate.com', 'https://www.focus-realestate.com']) {
+   const response = await post(browser,session,origin);
+   assert.equal(response.status,204);
+   assert.equal(response.headers.get('Access-Control-Allow-Origin'),origin);
+  }
+  assert.equal((await post(crypto.randomUUID(),session,'https://www.focus-realestate.com',{'DNT':'1'})).status,204);
   await post(browser,crypto.randomUUID());
   await post(crypto.randomUUID(),crypto.randomUUID());
   const totals=await websiteTraffic(db,'a',new Date(Date.now()-86_400_000).toISOString(),new Date(Date.now()+86_400_000).toISOString());
@@ -162,14 +177,14 @@ test('Mailjet validation mode never reports a delivered email',async t=>{
  assert.equal(payload.SandboxMode,true);assert.equal(result.validated,true);assert.equal(result.success,false);assert.equal(result.status,'validated');
 });
 
-test('email confirmation, returning sign-in and saved homes work on the real schema', async () => {
+test('local staging completes buyer sign-in, saved searches, alerts and lead delivery', async () => {
  const { default: worker } = await import('../sneak-consumer/worker.js');
  const { sql, db } = fixture();
  const emails = [];
  const origin = 'https://consumer.example';
  const portalOrigin = 'https://idx.example';
  const authEnv = {
-  DB: db, SNEAK_ENV: 'production', CONSUMER_AUTH_ENABLED: 'true',
+  DB: db, SNEAK_ENV: 'staging', CONSUMER_AUTH_ENABLED: 'true', EMAIL_ALERTS_ENABLED: 'true',
   SNEAK_SERVING_URL: 'https://idx.example', CONSUMER_WORKER_URL: origin,
   SNEAK_MAILER_SECRET: 'test',
   MAILER: { fetch: async (_url, opts) => {
@@ -179,8 +194,13 @@ test('email confirmation, returning sign-in and saved homes work on the real sch
  };
  const request = (path, options) => worker.fetch(new Request(new URL(path, origin), options), authEnv);
  const hosted = (path, options) => servingWorker.fetch(new Request(new URL(path, portalOrigin), options), {
-  DB: db, SNEAK_SIGNING_SECRET: 'test-fixture-signing-secret',
+  DB: db, SNEAK_ENV: 'staging', SNEAK_SIGNING_SECRET: 'test-fixture-signing-secret',
   BUYER_AUTH: { fetch: req => worker.fetch(req, authEnv) },
+  OWNER_NOTIFIER: {
+   dispatch: notificationId => processOwnerNotifications({
+    db, env: {...authEnv, OWNER_NOTIFICATIONS_ENABLED: 'true'}, notificationId,
+   }),
+  },
  });
  const authenticated = (token, method = 'GET', body) => ({
   method, headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
@@ -230,6 +250,13 @@ test('email confirmation, returning sign-in and saved homes work on the real sch
   const initial = await signIn();
   assert.equal(initial.user.email, 'newbuyer@example.com');
   assert.equal((await request('/api/consumer/favorites', authenticated(initial.consumerSession, 'POST', { site: 'a', listingKey: 'qa-house' }))).status, 200);
+  const searches = '/api/consumer/saved-searches';
+  const createdSearch = await request(searches, authenticated(initial.consumerSession, 'POST', {
+   site: 'a', name: 'Staging Naples homes',
+   state: {version: 1, search: {q: 'Naples', propertyType: 'sale', beds: 3}},
+  }));
+  assert.equal(createdSearch.status, 200);
+  const searchId = (await createdSearch.json()).savedSearch.id;
   assert.equal((await request('/api/consumer/auth/logout', authenticated(initial.consumerSession, 'POST'))).status, 200);
   assert.equal((await request('/api/consumer/auth/me?site=a', authenticated(initial.consumerSession))).status, 401);
   const returning = await signIn();
@@ -237,8 +264,79 @@ test('email confirmation, returning sign-in and saved homes work on the real sch
   assert.notEqual(returning.consumerSession, initial.consumerSession);
   const list = () => request('/api/consumer/favorites?site=a', authenticated(returning.consumerSession));
   assert.equal((await (await list()).json()).favorites[0].listingKey, 'qa-house');
+  const saved = await request(searches + '?site=a', authenticated(returning.consumerSession));
+  assert.equal(saved.status, 200);
+  const savedSearch = (await saved.json()).savedSearches.find(item => item.id === searchId);
+  assert.equal(savedSearch.state.search.q, 'Naples');
+  assert.equal(savedSearch.state.search.beds, 3);
   assert.equal((await request('/api/consumer/favorites?site=a', authenticated(returning.consumerSession, 'DELETE'))).status, 200);
   assert.deepEqual((await (await list()).json()).favorites, []);
+
+  const preferencePath = `${searches}/${searchId}/alert?site=a`;
+  const enableAlerts = async frequency => {
+   const result = await request(preferencePath, authenticated(returning.consumerSession, 'PUT', {
+    site: 'a', frequency, timezone: 'UTC',
+   }));
+   assert.equal(result.status, 200);
+   assert.equal((await result.json()).alert.frequency, frequency);
+  };
+  const addMatchingListing = key => sql.prepare(`
+   INSERT INTO sneak_listings
+   (ListingKey, ListingId, City, PropertyType, BedroomsTotal,
+    StandardStatus, InternetEntireListingDisplayYN, ModificationTimestamp)
+   VALUES (?, ?, 'Naples', 'Residential', 3, 'Active', 1, ?)
+  `).run(key, key, new Date(Date.now() + 5000).toISOString());
+  const alertMessages = [];
+  const alertOrigin = 'https://alerts.example';
+  const alertEnv = {
+   DB: db, SNEAK_ENV: 'staging', EMAIL_ALERTS_ENABLED: 'true',
+   ALERTS_WORKER_URL: alertOrigin, SNEAK_SERVING_URL: portalOrigin,
+   SNEAK_ALERT_UNSUBSCRIBE_SECRET: 'fixture-alert-signing-secret',
+   ALERT_MAILER: {send: async message => {
+    alertMessages.push(message);
+    return {success: true, status: 'sent', provider: 'test', providerMessageId: 'captured-alert'};
+   }},
+  };
+  const afternoon = new Date();
+  afternoon.setUTCHours(15, 0, 0, 0);
+  if (afternoon < new Date()) afternoon.setUTCDate(afternoon.getUTCDate() + 1);
+  const deliverAlerts = () => processAlerts({db, env: alertEnv, now: afternoon});
+  for (const frequency of ['asap', 'daily']) {
+   await enableAlerts(frequency);
+   addMatchingListing('qa-match-' + frequency);
+   assert.equal((await deliverAlerts()).emailsSent, 1);
+   assert.equal((await deliverAlerts()).emailsSent, 0);
+   assert.equal(alertMessages.at(-1).to, initial.user.email);
+   assert.match(alertMessages.at(-1).text, /1 new matching properties/);
+  }
+  assert.equal(alertMessages.length, 2);
+  const unsubscribe = new URL(alertMessages.at(-1).text.match(/https:\/\/alerts\.example\/\S+/)[0]);
+  assert.equal((await alertWorker.fetch(new Request(unsubscribe), alertEnv)).status, 200);
+  assert.equal((await (await request(preferencePath, authenticated(returning.consumerSession))).json()).alert.enabled, true);
+  const unsubscribeResponse = await alertWorker.fetch(new Request(unsubscribe, {
+   method: 'POST', headers: {Origin: alertOrigin},
+   body: new URLSearchParams({token: unsubscribe.searchParams.get('token')}),
+  }), alertEnv);
+  assert.equal(unsubscribeResponse.status, 200);
+  assert.equal((await (await request(preferencePath, authenticated(returning.consumerSession))).json()).alert.enabled, false);
+
+  const portal = await hosted('/portal/a');
+  const frameSrc = (await portal.text()).match(/<iframe src="([^"]+)/)[1].replaceAll('&amp;', '&');
+  const embedSession = new URL(frameSrc).searchParams.get('session');
+  const consent = 'Contact consent: I agree to be contacted about this request.';
+  const lead = await hosted('/idx/v1/lead?site=a', authenticated(embedSession, 'POST', {
+   name: 'Staging Buyer', email: initial.user.email, message: consent + '\nI would like a tour.',
+   listingKey: 'qa-match-asap', leadType: 'schedule_tour',
+  }));
+  assert.equal(lead.status, 201);
+  const {leadId} = await lead.json();
+  const storedLead = sql.prepare('SELECT message, listing_key FROM sneak_leads WHERE id=?').get(leadId);
+  assert.equal(storedLead.listing_key, 'qa-match-asap');
+  assert.ok(storedLead.message.startsWith(consent));
+  assert.equal(emails.at(-1).to, 'a@example.com');
+  assert.match(emails.at(-1).text, /I would like a tour/);
+  const delivery = sql.prepare('SELECT status FROM sneak_owner_email_deliveries WHERE notification_id=?').get('inquiry_' + leadId);
+  assert.equal(delivery.status, 'sent');
   assert.equal(sql.prepare("SELECT count(*) n FROM sneak_owner_notifications WHERE kind='signup'").get().n, 1);
   assert.equal(sql.prepare('SELECT count(*) n FROM sneak_contacts').get().n, 1);
  } finally { sql.close(); }

@@ -2,7 +2,7 @@
 # Dedicated Configuration for SNEAK IDX Saved Search Email Alert Worker
 
 name = "sneak-idx-alerts-staging"
-main = "sneak-alerts/worker.js"
+main = "sneak-alerts/entry.js"
 compatibility_date = "2026-09-01"
 
 [observability]
@@ -11,6 +11,7 @@ head_sampling_rate = 1
 
 [vars]
 SNEAK_ENV = "staging"
+SNEAK_SERVING_URL = "https://sneak-idx-worker-staging.bonitaspringsrealtors.workers.dev"
 ALERTS_WORKER_URL = "https://sneak-idx-alerts-staging.bonitaspringsrealtors.workers.dev"
 EMAIL_FROM = "CCOR Property Search <no-reply@ccorealtors.org>"
 
@@ -19,6 +20,11 @@ binding = "DB"
 database_name = "sneak-idx-staging"
 database_id = "6b91eeca-d65f-434c-a49f-419dff98285f"
 migrations_dir = "migrations"
+
+[[services]]
+binding = "ALERT_MAILER"
+service = "sneak-idx-member-staging"
+entrypoint = "SavedSearchMailer"
 
 [triggers]
 crons = [
