@@ -25,6 +25,8 @@ Use the normal Cloudflare secret process separately for each Worker. Never copy 
 
 The staging configurations relay buyer sign-in mail, saved-search alerts, and owner notifications through the staging Member Worker. Keep `OWNER_NOTIFICATIONS_ENABLED` off until a staging test tenant has a controlled lead destination. Confirm the staging Worker versions and sender settings before sending to an approved inbox.
 
+For hosted QA, set `SNEAK_STAGING_MAILBOX` on the staging Member Worker to the controlled inbox. The provider rejects other recipients and suppresses copies while this setting is present. Set `SNEAK_STAGING_QA_SITE` on the staging Member and Alerts Workers to the test site's key so the OwnerNotifier and alert scheduler work only on that site's test data. These settings apply only in staging.
+
 For a repeatable local check, run `node --test --test-name-pattern "local staging completes" test/sneak-contacts.test.mjs`. It uses a fresh SQLite database and captures test messages without contacting an email provider. It exercises sign-in, returning sign-in, saved-search persistence, ASAP and daily alerts, unsubscribe, and inquiry delivery through the local outbox. Hosted inbox receipt requires a separate check.
 
 ## Readiness evidence

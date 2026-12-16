@@ -48,7 +48,7 @@ export function getLocalTimeInZone(timeZone = 'America/New_York', date = new Dat
 /**
  * Discovers due search alerts for the current cron execution.
  */
-export async function findDueAlerts(db, { limit = BATCH_ALERT_LIMIT, now = new Date() } = {}) {
+export async function findDueAlerts(db, { limit = BATCH_ALERT_LIMIT, now = new Date(), siteKey } = {}) {
     const rows = await db.prepare(`
         SELECT 
             a.id AS alert_id,
@@ -92,9 +92,10 @@ export async function findDueAlerts(db, { limit = BATCH_ALERT_LIMIT, now = new D
           AND (ent.status = 'active' OR (
             ent.status IN ('grace', 'delinquent') AND julianday(ent.grace_until) >= julianday('now')
           ))
+          ${siteKey ? 'AND si.site_key = ?' : ''}
         ORDER BY a.last_checked_at ASC NULLS FIRST, a.created_at ASC
         LIMIT ?
-    `).bind(limit).all();
+    `).bind(...(siteKey ? [siteKey, limit] : [limit])).all();
 
     const candidates = rows.results || [];
     const dueAlerts = [];

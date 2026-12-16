@@ -361,6 +361,26 @@ test('platform BCC applies to direct and relayed mail without changing primary r
  await sendTransactionalEmail({...sendingEnv,EMAIL_BCC:''},message);assert.equal(messages.at(-1).Bcc,undefined);
 });
 
+test('staging mail reaches only the configured test inbox and omits copies', async t => {
+ const {sendTransactionalEmail} = await import('../sneak-shared/email-provider.js');
+ const requests = [];
+ t.mock.method(globalThis, 'fetch', async (_url, options) => {
+  requests.push(JSON.parse(options.body).Messages[0]);
+  return Response.json({Messages:[{Status:'success',To:[{MessageID:'123'}]}]});
+ });
+ const stage = {
+  SNEAK_ENV:'staging', SNEAK_STAGING_MAILBOX:'qa@example.com',
+  MAILJET_API_KEY:'test', MAILJET_SECRET_KEY:'test', EMAIL_BCC:'monitor@example.com',
+ };
+ const message = {subject:'QA',html:'<p>QA</p>',cc:'copy@example.com'};
+ assert.equal((await sendTransactionalEmail(stage,{...message,to:'other@example.com'})).errorCode,'StagingRecipientRestricted');
+ assert.equal(requests.length,0);
+ assert.equal((await sendTransactionalEmail(stage,{...message,to:'qa@example.com'})).success,true);
+ assert.deepEqual(requests[0].To,[{Email:'qa@example.com'}]);
+ assert.equal(requests[0].Cc,undefined);
+ assert.equal(requests[0].Bcc,undefined);
+});
+
 test('property inquiries resolve listing details and links, including MLS-ID references',async()=>{
  const {sql,db}=fixture();try{
  inquiry(sql);sql.exec("INSERT INTO sneak_listings(ListingKey,ListingId,UnparsedAddress,City,StateOrProvince,PostalCode,ListPrice,BedroomsTotal,BathroomsTotalInteger,LivingArea,StandardStatus) VALUES('internal-key','226028872','15054 Cuberra LN','BONITA SPRINGS','FL','34135',949900,3,3,2486,'Active')");

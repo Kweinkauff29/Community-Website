@@ -6,6 +6,12 @@ export { default } from './worker.js';
 export class OwnerNotifier extends WorkerEntrypoint {
  async dispatch(notificationId) {
   if (typeof notificationId !== 'string' || !/^(inquiry|signup)_[a-zA-Z0-9_-]{1,150}$/.test(notificationId)) return {invalid:true};
+  const qaSite = this.env.SNEAK_ENV === 'staging' ? this.env.SNEAK_STAGING_QA_SITE : undefined;
+  if (qaSite) {
+   const notification = await this.env.DB.prepare(`SELECT n.id FROM sneak_owner_notifications n
+     JOIN sneak_sites s ON s.id = n.site_id WHERE n.id = ? AND s.site_key = ?`).bind(notificationId,qaSite).first();
+   if (!notification) return {skipped:true};
+  }
   return processOwnerNotifications({db:this.env.DB,env:this.env,notificationId});
  }
 
