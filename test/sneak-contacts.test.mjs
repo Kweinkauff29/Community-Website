@@ -148,6 +148,32 @@ test('secure hosted portal enforces entitlement and strips handoff code from top
  }finally{sql.close();}
 });
 
+test('publisher sessions can edit only their site and stale writes cannot disclose drafts',async()=>{
+ const {default:worker}=await import('../sneak-member/worker.js');
+ const {createMemberSession}=await import('../sneak-member/auth.js');
+ const {sql,db}=fixture();
+ try {
+  sql.prepare("UPDATE sneak_member_users SET role='publisher' WHERE id='a'").run();
+  const token=await createMemberSession(db,'a','a',3600);
+  const headers={Host:'member.example',Origin:'https://member.example',Cookie:'__Host-sneak_member_session='+token};
+  const request=(path,options={},site='a')=>worker.fetch(new Request('https://member.example'+path, {
+   headers,...options
+  }),{DB:db,SNEAK_PUBLISH_SITE:site});
+  const article={id:crypto.randomUUID(),kind:'newsletter',title:'April',date:'2026-04-01',body:'Public copy'};
+  const save=(revision,action,body=article.body)=>request('/api/member/posts',{
+   method:'PUT',body:JSON.stringify({...article,revision,action,body})
+  });
+  assert.equal((await request('/api/member/contacts')).status,403);
+  assert.equal((await request('/api/member/posts',{},'b')).status,403);
+  assert.equal((await save(0,'publish')).status,200);
+  assert.equal((await save(1,'draft','Private changes')).status,200);
+  assert.equal((await save(1,'publish','Stale')).status,409);
+  assert.deepEqual(await (await request('/published-posts')).json(),[article]);
+  assert.equal((await save(2,'unpublish')).status,200);
+  assert.deepEqual(await (await request('/published-posts')).json(),[]);
+ } finally {sql.close();}
+});
+
 test('member route uses owner role from the verified session to authorize settings writes',async()=>{
  const {default:worker}=await import('../sneak-member/worker.js');const {sha256Hex}=await import('../sneak-member/auth.js');
  const {sql,db}=fixture();try{
@@ -431,6 +457,32 @@ test('authentication mail keeps direct links while retaining the monitoring BCC'
  t.mock.method(globalThis,'fetch',async(url,options)=>{message=JSON.parse(options.body).Messages[0];return Response.json({Messages:[{Status:'success',To:[{MessageID:'123'}]}]});});
  await sendTransactionalEmail({MAILJET_API_KEY:'test',MAILJET_SECRET_KEY:'test',EMAIL_BCC:'tech@berealtors.org'},{to:'buyer@example.com',subject:'Sign in',html:'<a>Sign in</a>',customId:'SNEAK-IDX-MEMBER'});
  assert.equal(message.TrackClicks,'disabled');assert.equal(message.TrackOpens,'disabled');assert.deepEqual(message.Bcc,[{Email:'tech@berealtors.org'}]);
+});
+
+test('staging forwards one QA inquiry to IXACT and keeps normal owner notifications', async () => {
+ const {sql,db}=fixture();
+ const messages=[];
+ const sender={
+  ...env, SNEAK_ENV:'staging', SNEAK_STAGING_MAILBOX:'a@example.com',
+  SNEAK_STAGING_QA_SITE:'a', SNEAK_IXACT_TEST_EMAIL:'qa@example.com',
+  SNEAK_IXACT_CAPTURE:'i123@ixactcontact.com',
+  MAILER:{fetch:async(url,options)=>{
+   messages.push(JSON.parse(options.body));
+   return Response.json({success:true,providerMessageId:'test'});
+  }}
+ };
+ try {
+  for(const [id,site,email] of [['first','a','qa@example.com'],['again','a','qa@example.com'],
+   ['unrelated','a','visitor@example.com'],['other','b','qa@example.com']]){
+   inquiry(sql,id,site,email);
+   await processOwnerNotifications({db,env:sender,notificationId:'inquiry_'+id});
+  }
+  const copies=messages.filter(m=>m.to===sender.SNEAK_IXACT_CAPTURE);
+  assert.equal(copies.length,1);
+  assert.match(copies[0].text,/Email: qa@example.com/);
+  assert.equal(messages.filter(m=>m.to==='a@example.com').length,3);
+  assert.equal(sql.prepare("SELECT count(*) n FROM sneak_owner_email_deliveries WHERE recipient=?").get(sender.SNEAK_IXACT_CAPTURE).n,1);
+ } finally { sql.close(); }
 });
 
 test('immediate dispatch sends only its durable event, then cron avoids resending it',async()=>{
