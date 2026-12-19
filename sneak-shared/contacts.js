@@ -199,6 +199,24 @@ const notificationEnabled = (site,kind) => {
  return site.weekly_digest;
 };
 
+// A single synthetic buyer per run. The fixed delivery ID prevents duplicate
+// forwards even if the browser resubmits the same inquiry.
+async function stagingIxactDelivery(db, env, site, event) {
+ const capture = env.SNEAK_IXACT_CAPTURE?.trim().toLowerCase();
+ const mailbox = env.SNEAK_STAGING_MAILBOX?.trim().toLowerCase();
+ const target = capture === 'preview' ? mailbox?.replace('@','-ixact@') : capture;
+ const buyer = env.SNEAK_IXACT_TEST_EMAIL?.trim().toLowerCase();
+ if (env.SNEAK_ENV !== 'staging' || !env.SNEAK_STAGING_MAILBOX ||
+     !env.SNEAK_STAGING_QA_SITE || site.site_key !== env.SNEAK_STAGING_QA_SITE ||
+     event.kind !== 'inquiry' || !buyer || !target ||
+     !(capture === 'preview' ? /^[^@+]+\+[^@]+@gmail\.com$/.test(mailbox) : /^i[0-9]+@ixactcontact\.com$/.test(target))) return null;
+ const lead = await db.prepare(
+  'SELECT email FROM sneak_leads WHERE id=? AND site_id=?'
+ ).bind(event.reference_id,site.id).first();
+ if (lead?.email.toLowerCase() !== buyer) return null;
+ return {email:target,id:'ixact-test-'+site.id+'-'+buyer};
+}
+
 export async function processOwnerNotifications({db,env,now=new Date(),dryRun=false,notificationId=null}){
  if(env.OWNER_NOTIFICATIONS_ENABLED!=='true')return {disabled:true};
  const nowIso=now.toISOString();
@@ -227,7 +245,9 @@ export async function processOwnerNotifications({db,env,now=new Date(),dryRun=fa
   const recipients=enabled?await rows(db.prepare(`SELECT DISTINCT lower(u.email) email FROM sneak_member_users u JOIN sneak_sites s ON s.account_id=u.account_id WHERE s.id=? AND u.status IN ('active','invited') AND u.role IN ('owner','admin')`).bind(n.site_id)):[];
   if(enabled&&!recipients.length)continue;
   if(!dryRun){
-   await db.batch([...recipients.map(r=>db.prepare('INSERT OR IGNORE INTO sneak_owner_email_deliveries(id,notification_id,recipient) VALUES(?,?,?)').bind(crypto.randomUUID(),n.id,r.email)),db.prepare('UPDATE sneak_owner_notifications SET processed_at=? WHERE id=?').bind(nowIso,n.id)]);
+   const forward = enabled && await stagingIxactDelivery(db,env,config,n);
+   if(forward) recipients.push(forward);
+   await db.batch([...recipients.map(r=>db.prepare('INSERT OR IGNORE INTO sneak_owner_email_deliveries(id,notification_id,recipient) VALUES(?,?,?)').bind(r.id ?? crypto.randomUUID(),n.id,r.email)),db.prepare('UPDATE sneak_owner_notifications SET processed_at=? WHERE id=?').bind(nowIso,n.id)]);
   }
  }
  const due=await rows(db.prepare(`SELECT d.*,n.site_id,n.kind,n.reference_id,n.period_start,n.period_end FROM sneak_owner_email_deliveries d JOIN sneak_owner_notifications n ON n.id=d.notification_id JOIN sneak_sites s ON s.id=n.site_id JOIN sneak_accounts a ON a.id=s.account_id WHERE (? IS NULL OR n.id=?) AND s.status='active' AND a.status='active' AND d.attempts<5 AND ((d.status IN ('pending','failed') AND (d.next_attempt_at IS NULL OR d.next_attempt_at<=?)) OR (d.status='sending' AND d.claimed_at<?)) ORDER BY n.created_at LIMIT 25`).bind(notificationId,notificationId,nowIso,new Date(now-15*60000).toISOString()));
@@ -236,7 +256,9 @@ export async function processOwnerNotifications({db,env,now=new Date(),dryRun=fa
   const site=sites.find(s=>s.id===d.site_id);if(!site)continue;
   const enabled=notificationEnabled(site,d.kind);
   const recipient=await db.prepare(`SELECT u.id FROM sneak_member_users u JOIN sneak_sites s ON s.account_id=u.account_id WHERE s.id=? AND lower(u.email)=? AND u.status IN ('active','invited') AND u.role IN ('owner','admin')`).bind(d.site_id,d.recipient).first();
-  const content=enabled&&recipient?await renderOwnerNotification(db,d,site,env):null;
+  const forward = d.id.startsWith('ixact-test-') && await stagingIxactDelivery(db,env,site,d);
+  const isIxact = forward && forward.id === d.id && forward.email === d.recipient;
+  const content=enabled&&(recipient || isIxact)?await renderOwnerNotification(db,d,site,env):null;
   if(!content){if(!dryRun)await db.prepare("UPDATE sneak_owner_email_deliveries SET status='cancelled',last_error='NotificationNoLongerApplicable' WHERE id=?").bind(d.id).run();continue;}
   if(dryRun)continue;
   const claim=await db.prepare(`UPDATE sneak_owner_email_deliveries SET status='sending',attempts=attempts+1,claimed_at=? WHERE id=? AND attempts=? AND (status IN ('pending','failed') OR (status='sending' AND claimed_at<?))`).bind(nowIso,d.id,d.attempts,new Date(now-15*60000).toISOString()).run();
@@ -245,7 +267,10 @@ export async function processOwnerNotifications({db,env,now=new Date(),dryRun=fa
     MAX(CASE WHEN lower(recipient)=lower(?) THEN 1 ELSE 0 END) AS cc_is_recipient
     FROM sneak_owner_email_deliveries WHERE notification_id=?`).bind(site.notification_cc,d.notification_id).first();
   const cc=copy?.first_recipient===d.recipient && !copy.cc_is_recipient ? site.notification_cc : undefined;
-  const result=await sendTransactionalEmail(env,{to:d.recipient,cc,...content,customId:d.id});
+  const mailEnv = isIxact ? {...env,SNEAK_STAGING_MAILBOX:forward.email} : env;
+  if(isIxact) content.subject = '[STAGING TEST] ' + content.subject;
+  const customId = isIxact ? 'ixact-' + d.reference_id : d.id;
+  const result=await sendTransactionalEmail(mailEnv,{to:d.recipient,cc,...content,customId});
   await db.prepare(`UPDATE sneak_owner_email_deliveries SET status=?,sent_at=?,provider_message_id=?,last_error=?,next_attempt_at=?,attempts=? WHERE id=?`).bind(result.success?'sent':'failed',result.success?nowIso:null,result.providerMessageId||null,result.errorCode||null,new Date(now.getTime()+Math.min(360,5*2**d.attempts)*60000).toISOString(),result.success||result.retryable?d.attempts+1:5,d.id).run();
   stats[result.success?'sent':'failed']++;
  }

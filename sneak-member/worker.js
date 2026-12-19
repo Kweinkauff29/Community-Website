@@ -1,4 +1,6 @@
 import { websiteEditor } from './website-editor.js';
+import { sitePosts } from './posts.js';
+import { publisherPage } from './publisher.js';
 import { assistantManagement } from '../sneak-assistant/manage.js';
 import { listingPagesApi } from '../sneak-shared/listing-pages.js';
 import { renderPropertyPage } from '../sneak-shared/property-page.js';
@@ -70,6 +72,14 @@ export default {
         const url = new URL(request.url);
         const path = url.pathname;
         const method = request.method.toUpperCase();
+        if (env.SNEAK_PUBLISH_SITE && method === 'GET') {
+            if (path === '/publish') return new Response(publisherPage(env.SNEAK_ENV === 'production'), {
+                headers: {
+                    ...SECURITY_HEADERS, 'Content-Type':'text/html;charset=utf-8', 'Cache-Control':'no-store', 'X-Robots-Tag':'noindex'
+                }
+            });
+            if (path === '/published-posts') return sitePosts(request,env);
+        }
 
         if (path === '/internal/email' && method === 'POST') return handleInternalMail(request,env);
 
@@ -120,7 +130,8 @@ export default {
             if(!result) return wantsJson?error('Invalid, expired, or already used magic link.',401,'InvalidToken'):renderSignInConfirmation(null,true);
             const cookie=`__Host-sneak_member_session=${encodeURIComponent(result.sessionToken)}; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=604800`;
             if(wantsJson)return json({success:true,message:'Authenticated successfully',user:result.user},200,{'Set-Cookie':cookie});
-            return new Response(null,{status:303,headers:{...SECURITY_HEADERS,'Referrer-Policy':'no-referrer','Location':'/','Cache-Control':'no-store','Set-Cookie':cookie}});
+            const destination = result.user.role === 'publisher' ? '/publish' : '/';
+            return new Response(null,{status:303,headers:{...SECURITY_HEADERS,'Referrer-Policy':'no-referrer','Location':destination,'Cache-Control':'no-store','Set-Cookie':cookie}});
         }
 
         // 4. Member Logout (POST /api/member/auth/logout)
@@ -167,6 +178,8 @@ export default {
                 return error('CSRF verification failed', 403, 'Forbidden');
             }
 
+            if (env.SNEAK_PUBLISH_SITE && path === '/api/member/posts') return sitePosts(request,env,memberContext);
+            if (memberContext.member_role === 'publisher') return error('Publishing access only',403);
             if (path === '/api/member/assistant' && ['GET','POST'].includes(method)) {
                 return assistantManagement(request,env,memberContext.account_id,['owner','admin'].includes(memberContext.member_role));
             }

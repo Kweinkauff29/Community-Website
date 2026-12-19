@@ -173,6 +173,13 @@ function providerFailure({ status = 'failed', errorCode = 'DeliveryFailed', retr
  * no simulated-success adapter in a runtime path.
  */
 export async function sendTransactionalEmail(env, { to, cc, subject, html, text, from, replyTo, customId, sandbox = false }) {
+    const stagingRecipient = env?.SNEAK_ENV === 'staging' && env.SNEAK_STAGING_MAILBOX?.trim().toLowerCase();
+    if (stagingRecipient) {
+        if (String(to).trim().toLowerCase() !== stagingRecipient) {
+            return providerFailure({errorCode:'StagingRecipientRestricted',retryable:false});
+        }
+        cc = undefined;
+    }
     if (cc !== undefined && (typeof cc !== 'string' || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cc))) {
         return providerFailure({errorCode:'InvalidCcConfiguration',retryable:false});
     }
@@ -218,7 +225,7 @@ export async function sendTransactionalEmail(env, { to, cc, subject, html, text,
             message.ReplyTo = { Email: rt.email, Name: rt.name };
         }
         // Temporary platform monitoring, controlled only by the sending worker.
-        const bcc = String(env?.EMAIL_BCC || '').trim();
+        const bcc = stagingRecipient ? '' : String(env?.EMAIL_BCC || '').trim();
         if (bcc && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(bcc)) {
             return providerFailure({errorCode:'InvalidBccConfiguration',retryable:false});
         }

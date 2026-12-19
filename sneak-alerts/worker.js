@@ -113,7 +113,8 @@ export async function processAlerts({ db, env, dryRun = false, now = new Date() 
 
     try {
         // 2. Discover Due Alerts
-        const dueAlerts = await findDueAlerts(db, { limit: isProduction(env) ? 25 : 150, now });
+        const qaSite = env.SNEAK_ENV === 'staging' ? env.SNEAK_STAGING_QA_SITE : undefined;
+        const dueAlerts = await findDueAlerts(db, { limit: isProduction(env) ? 25 : 150, now, siteKey: qaSite });
         stats.searchesEvaluated = dueAlerts.length;
 
         const isProd = isProduction(env);

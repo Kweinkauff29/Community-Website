@@ -1,5 +1,5 @@
 name = "sneak-idx-alerts"
-main = "sneak-alerts/worker.js"
+main = "sneak-alerts/entry.js"
 compatibility_date = "2026-09-01"
 workers_dev = true
 

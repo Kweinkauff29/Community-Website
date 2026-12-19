@@ -49,8 +49,19 @@ describe('SNEAK IDX listing detail and multi-photo regression', () => {
     });
 
     test('4. search-card clicks always enter the keyed authoritative hydration path', () => {
+        assert.match(uiSource, /<button type="button" class="card-address card-detail-trigger"[^>]+aria-label="View details for /);
         assert.match(uiSource, /card\.onclick = \(\) => openDetailByKey\(item\.ListingKey, item\)/);
         assert.doesNotMatch(uiSource, /card\.onclick = \(\) => openDetail\(item\)/);
+    });
+
+    test('exposes a native sign-in dialog and labeled inquiry controls', () => {
+        assert.match(uiSource, /<dialog[^>]+id="consumerAuthModal"[^>]+aria-labelledby="consumerAuthTitle"/);
+        assert.match(uiSource, /<input[^>]+id="consumerEmailInput"[^>]+autofocus/);
+        for (const id of ['contactName', 'contactEmail', 'contactPhone', 'contactIntent', 'contactMessage']) {
+            assert.match(uiSource, new RegExp(`<label for="${id}">`));
+        }
+        assert.match(uiSource, /<input type="checkbox" id="contactConsent" required>/);
+        assert.match(uiSource, /Tour upcoming open houses/);
     });
 
     test('5. allListings cache supplies optimism but never bypasses the detail fetch', () => {

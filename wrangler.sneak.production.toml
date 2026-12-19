@@ -1,5 +1,5 @@
 name = "sneak-idx-worker"
-main = "SneakIDXWorker.js"
+main = "sneak-idx-entry.js"
 compatibility_date = "2026-09-01"
 workers_dev = true
 
@@ -32,6 +32,11 @@ entrypoint = "OwnerNotifier"
 [[services]]
 binding = "BUYER_AUTH"
 service = "sneak-idx-consumer"
+
+[[services]]
+binding = "URSULA_STUDIO"
+service = "ursula-sender-mail"
+entrypoint = "UrsulaStudio"
 
 [[ratelimits]]
 name = "WEBSITE_VISIT_LIMIT"

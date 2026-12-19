@@ -1,5 +1,10 @@
 const bucketMs = 15 * 60_000;
-const trafficOrigins = new Set(['https://ursulaweinkauff.com', 'https://www.ursulaweinkauff.com']);
+const trafficOrigins = new Set([
+    'https://ursulaweinkauff.com',
+    'https://www.ursulaweinkauff.com',
+    'https://focus-realestate.com',
+    'https://www.focus-realestate.com'
+]);
 export const websiteSiteKey = 'ursula-weinkauff';
 export const quickSearchSiteKey = 'ursulaweinkauff-com';
 export const trafficRetentionMs = 35 * 24 * 60 * 60_000;

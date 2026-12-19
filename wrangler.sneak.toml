@@ -1,5 +1,5 @@
 name = "sneak-idx-worker-staging"
-main = "SneakIDXWorker.js"
+main = "sneak-idx-entry.js"
 compatibility_date = "2026-08-31"
 
 [observability]
@@ -8,6 +8,7 @@ head_sampling_rate = 1
 
 [vars]
 SNEAK_ENV = "staging"
+CONSUMER_WORKER_URL = "https://sneak-idx-consumer-staging.bonitaspringsrealtors.workers.dev"
 
 
 [assets]
@@ -28,3 +29,8 @@ migrations_dir = "migrations"
 [[services]]
 binding = "BUYER_AUTH"
 service = "sneak-idx-consumer-staging"
+
+[[services]]
+binding = "OWNER_NOTIFIER"
+service = "sneak-idx-member-staging"
+entrypoint = "OwnerNotifier"
