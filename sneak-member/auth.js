@@ -137,11 +137,14 @@ export async function requestPublicMagicLink(db, email, ipHash, env = {}) {
             const baseUrl = env?.MEMBER_PORTAL_URL || defaultBaseUrl;
             const verifyUrl = `${baseUrl}/api/member/auth/verify?token=${encodeURIComponent(rawToken)}`;
             const started=Date.now();
-            const publisherLogin = env.SNEAK_ENV === 'staging' && env.SNEAK_PUBLISH_SITE &&
-                user.role === 'publisher' && cleanEmail === env.SNEAK_PUBLISHER_EMAIL;
+            const isPublisher = user.role === 'publisher';
+            const allowStagingPublisher = env.SNEAK_ENV === 'staging' && env.SNEAK_PUBLISH_SITE &&
+                isPublisher && cleanEmail === env.SNEAK_PUBLISHER_EMAIL;
+            const loginEnv = isPublisher ? {...env, EMAIL_BCC:''} : env;
+            if (allowStagingPublisher) loginEnv.SNEAK_STAGING_MAILBOX = cleanEmail;
             const delivery=isInvited
                 ? await sendInvitationEmail(env,{email:cleanEmail,inviteUrl:verifyUrl,accountName:user.account_name})
-                : await sendMagicLinkEmail(publisherLogin ? {...env,SNEAK_STAGING_MAILBOX:cleanEmail} : env,
+                : await sendMagicLinkEmail(loginEnv,
                     {email:cleanEmail,verifyUrl,expiresMinutes:15});
             console.info(JSON.stringify({event:'member_sign_in_email',durationMs:Date.now()-started,success:delivery.success,status:delivery.status}));
             if(!delivery.success)return {success:false,message:'The email service is temporarily unavailable. Please try again shortly.'};
