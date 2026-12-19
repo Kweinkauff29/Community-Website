@@ -1,4 +1,8 @@
-export const publisherPage = `<!doctype html>
+export function publisherPage(isProduction) {
+const publishButton = isProduction ? 'Publish to website' : 'Publish to staging';
+const publishMessage = isProduction ? 'Published to the website.' : 'Published to staging.';
+const publishIntro = isProduction ? 'Publish to the Focus website.' : 'Publish to the preview website.';
+return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Focus Group | Publishing</title>
 <style>
@@ -31,9 +35,9 @@ dialog::backdrop { background:#20170e99 }
 #notice { color:#67421f; font-weight:600 }
 @media(max-width:720px){ #workspace { grid-template-columns:1fr } aside { max-height:230px; overflow:auto } }
 </style></head><body>
-<header><strong>Focus Group</strong>Staging<button id="logout" hidden>Sign out</button></header>
+<header><strong>Focus Group</strong>${isProduction ? '' : 'Staging'}<button id="logout" hidden>Sign out</button></header>
 <main><h1>Blog &amp; monthly newsletter</h1>
-<p>Publish to the preview website. Newsletter posts appear online without sending an email campaign.</p>
+<p>${publishIntro} Newsletter posts appear online without sending an email campaign.</p>
 <p id="notice" role="status"></p>
 <form id="login" hidden><h2>Publisher sign-in</h2>
 <label>Email address<input id="email" required type="email" autocomplete="email"></label>
@@ -45,7 +49,7 @@ dialog::backdrop { background:#20170e99 }
 <label>Title<input id="title" required maxlength="160"></label>
 <label>Article text<textarea id="body" maxlength="30000" placeholder="Write or paste your article here."></textarea></label>
 <div class="row"><button value="draft">Save draft</button><button type="button" id="preview">Preview</button>
-<button class="primary" value="publish">Publish to staging</button><button value="unpublish" id="withdraw" hidden>Unpublish</button></div>
+<button class="primary" value="publish">${publishButton}</button><button value="unpublish" id="withdraw" hidden>Unpublish</button></div>
 </form></div>
 <dialog id="proof"><button id="closePreview">Back to editor</button><h2 id="headline"></h2><small id="byline"></small><p id="copy" style="white-space:pre-wrap"></p></dialog>
 </main>
@@ -120,7 +124,7 @@ el('editor').onsubmit = async event => {
     dirty=false;
     busy=false;
     await load(data.id);
-    message({draft:'Draft saved.',publish:'Published to staging.',unpublish:'Unpublished. Saved as a draft.'}[action]);
+    message({draft:'Draft saved.',publish:'${publishMessage}',unpublish:'Unpublished. Saved as a draft.'}[action]);
   } catch(error) {message(error.message);}
   finally {busy=false; el('workspace').inert=false;}
 };
@@ -139,3 +143,4 @@ el('logout').onclick = async () => {
 };
 load().catch(error=>message(error.message));
 </script></body></html>`;
+}

@@ -15,17 +15,25 @@ export class OwnerNotifier extends WorkerEntrypoint {
   return processOwnerNotifications({db:this.env.DB,env:this.env,notificationId});
  }
 
- async sendStudioTestEmail({ to, subject, html, text, fromName, replyTo }) {
+ async sendStudioTestEmail({ siteKey, to, subject, html, text, fromName, replyTo }) {
   if (typeof to !== 'string' || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to) ||
       typeof subject !== 'string' || subject.length > 250 ||
       typeof html !== 'string' || html.length > 200000) {
    return { success: false, status: 'failed', errorCode: 'InvalidStudioTestEmail' };
   }
-  const baseFrom = this.env?.EMAIL_FROM || 'no-reply@ccorealtors.org';
+  // Preserve the deployed Member binding's legacy settings for callers migrating to Sender.net.
+  const useLegacyUrsulaMailer = this.env.SNEAK_ENV === 'production' && siteKey === 'ursula-weinkauff';
+  const mailEnv = useLegacyUrsulaMailer ? {
+   MAILJET_API_KEY: this.env.URSULA_STUDIO_MAILJET_API_KEY,
+   MAILJET_SECRET_KEY: this.env.URSULA_STUDIO_MAILJET_SECRET_KEY
+  } : this.env;
+  const baseFrom = useLegacyUrsulaMailer
+   ? 'Ursula@Focus-RealEstate.com'
+   : this.env?.EMAIL_FROM || 'no-reply@ccorealtors.org';
   const match = String(baseFrom).match(/<([^>]+)>/);
   const senderEmail = match ? match[1].trim() : String(baseFrom).trim();
   const safeName = String(fromName || 'Ursula Weinkauff').replace(/[<>]/g, '').trim() || 'Ursula Weinkauff';
-  return sendTransactionalEmail(this.env, {
+  return sendTransactionalEmail(mailEnv, {
    to,
    subject,
    html,

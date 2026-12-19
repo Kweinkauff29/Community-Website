@@ -73,9 +73,11 @@ export default {
         const path = url.pathname;
         const method = request.method.toUpperCase();
         if (env.SNEAK_PUBLISH_SITE && method === 'GET') {
-            if (path === '/publish') return new Response(publisherPage, {headers:{
-                ...SECURITY_HEADERS, 'Content-Type':'text/html;charset=utf-8', 'Cache-Control':'no-store', 'X-Robots-Tag':'noindex'
-            }});
+            if (path === '/publish') return new Response(publisherPage(env.SNEAK_ENV === 'production'), {
+                headers: {
+                    ...SECURITY_HEADERS, 'Content-Type':'text/html;charset=utf-8', 'Cache-Control':'no-store', 'X-Robots-Tag':'noindex'
+                }
+            });
             if (path === '/published-posts') return sitePosts(request,env);
         }
 
