@@ -33,6 +33,11 @@ entrypoint = "OwnerNotifier"
 binding = "BUYER_AUTH"
 service = "sneak-idx-consumer"
 
+[[services]]
+binding = "URSULA_STUDIO"
+service = "ursula-sender-mail"
+entrypoint = "UrsulaStudio"
+
 [[ratelimits]]
 name = "WEBSITE_VISIT_LIMIT"
 namespace_id = "40803"

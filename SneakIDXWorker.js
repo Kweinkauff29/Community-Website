@@ -246,9 +246,9 @@ export default {
                 );
             }
 
-            // --- ROUTE: POST /idx/v1/email-studio/send-list ---
-            if (url.pathname === '/idx/v1/email-studio/send-list' && req.method === 'POST') {
-                return await handleEmailStudioSendList(req, url, site, branding, env, allowedOrigin);
+            // --- Email Studio campaign drafts ---
+            if (['/idx/v1/email-studio/send-list', '/idx/v1/email-studio/sender-draft'].includes(url.pathname) && req.method === 'POST') {
+                return await handleEmailStudioDraftCampaign(req, url, site, env, allowedOrigin);
             }
 
             // --- ROUTE: GET/POST /idx/v1/email-studio/drafts ---
@@ -663,7 +663,8 @@ async function handleEmailStudioSendTest(req, site, branding, env, allowedOrigin
         } catch {}
     }
 
-    if (!env.OWNER_NOTIFIER || typeof env.OWNER_NOTIFIER.sendStudioTestEmail !== 'function') {
+    const mailer = site.site_key === 'ursula-weinkauff' ? env.URSULA_STUDIO : env.OWNER_NOTIFIER;
+    if (!mailer || typeof mailer.sendStudioTestEmail !== 'function') {
         return jsonResponse({ error: 'MailerUnavailable', message: 'Email delivery service is not configured.' }, 503, allowedOrigin);
     }
 
@@ -696,7 +697,8 @@ async function handleEmailStudioSendTest(req, site, branding, env, allowedOrigin
     const sent = [];
     const failed = [];
     for (const email of recipients) {
-        const res = await env.OWNER_NOTIFIER.sendStudioTestEmail({
+        const res = await mailer.sendStudioTestEmail({
+            siteKey: site.site_key,
             to: email,
             subject,
             html: emailHtml,
@@ -858,22 +860,28 @@ async function handleEmailStudioDeleteContact(listId, contactId, site, env, allo
     return jsonResponse({ success: true }, 200, allowedOrigin);
 }
 
-async function handleEmailStudioSendList(req, url, site, branding, env, allowedOrigin) {
+async function handleEmailStudioDraftCampaign(req, url, site, env, allowedOrigin) {
     if (site.site_key !== 'ursula-weinkauff') {
         return jsonResponse({ error: 'Forbidden' }, 403, allowedOrigin);
     }
-    if (!env.OWNER_NOTIFIER || typeof env.OWNER_NOTIFIER.sendStudioTestEmail !== 'function') {
+    if (!env.URSULA_STUDIO || typeof env.URSULA_STUDIO.studioCampaign !== 'function') {
         return jsonResponse({ error: 'MailerUnavailable', message: 'Email delivery service is not configured.' }, 503, allowedOrigin);
     }
+    if (!url.pathname.endsWith('/sender-draft')) {
+        return jsonResponse({ error: 'RefreshStudio', message: 'Refresh Email Studio to create a Sender draft.' }, 409, allowedOrigin);
+    }
     let body;
-    try { body = await req.json(); } catch { return jsonResponse({ error: 'InvalidBody' }, 400, allowedOrigin); }
+    try {
+        body = await req.json();
+    } catch {
+        return jsonResponse({ error: 'InvalidBody' }, 400, allowedOrigin);
+    }
     const listId = String(body?.listId || '').trim();
     const subject = String(body?.subject || 'Southwest Florida Real Estate Update').trim().slice(0, 250);
     const html = String(body?.html || '');
     if (!listId || !html || html.length > 200000) {
         return jsonResponse({ error: 'InvalidRequest', message: 'listId and valid HTML (<=200KB) are required.' }, 400, allowedOrigin);
     }
-
     const rows = await env.DB.prepare(`
         SELECT c.email, c.first_name
         FROM ursula_email_contacts c
@@ -881,56 +889,19 @@ async function handleEmailStudioSendList(req, url, site, branding, env, allowedO
           AND c.is_suppressed = 0 AND c.opt_out = 0
           AND NOT EXISTS (SELECT 1 FROM ursula_email_suppressions s WHERE s.email = c.email)
     `).bind(listId).all();
-    const recipients = rows.results || [];
-    if (!recipients.length) {
+    if (!rows.results?.length) {
         return jsonResponse({ error: 'EmptyList', message: 'No eligible active contacts in this list.' }, 400, allowedOrigin);
     }
-
-    const fromName = branding?.display_name || 'Ursula Weinkauff';
-    const replyTo = `${fromName} <${branding?.email || 'Ursula@Focus-RealEstate.com'}>`;
-    const workerOrigin = url.origin;
-    const viewUrl = await saveEmailSnapshot(subject, html, workerOrigin, env);
-
-    let sent = 0;
-    let failed = 0;
-    for (let i = 0; i < recipients.length; i += 10) {
-        const batch = recipients.slice(i, i + 10);
-        const results = await Promise.all(batch.map(async (r) => {
-            const sig = await signStudioUnsubscribe(r.email, env);
-            const unsubUrl = `${workerOrigin}/idx/v1/email-studio/unsubscribe?email=${encodeURIComponent(r.email)}&sig=${sig}`;
-            const personalized = html
-                .replace(/\{\{first_name\}\}/g, r.first_name || 'Friend')
-                .replace(/\{\{view_in_browser_url\}\}/g, viewUrl)
-                .replace(/\{\{unsubscribe_url\}\}/g, unsubUrl);
-            const res = await env.OWNER_NOTIFIER.sendStudioTestEmail({
-                to: r.email,
-                subject,
-                html: personalized,
-                text: 'View this email in an HTML-capable email client or visit https://ursulaweinkauff.com',
-                fromName,
-                replyTo
-            });
-            return res?.success;
-        }));
-        for (const ok of results) {
-            if (ok) sent++;
-            else failed++;
-        }
-    }
-
-    if (body?.state && sent > 0) {
-        try {
-            const draftId = crypto.randomUUID();
-            const mode = String(body.state.mode || 'newsletter').slice(0, 32);
-            const listName = String(body.listName || '').slice(0, 120);
-            await env.DB.prepare(`
-                INSERT INTO ursula_email_drafts (id, title, mode, subject, state_json, status, list_name, view_url, updated_at)
-                VALUES (?, ?, ?, ?, ?, 'sent', ?, ?, datetime('now'))
-            `).bind(draftId, subject, mode, subject, JSON.stringify(body.state), listName, viewUrl).run();
-        } catch {}
-    }
-
-    return jsonResponse({ success: true, sent, failed, total: recipients.length, viewUrl }, 200, allowedOrigin);
+    const viewUrl = await saveEmailSnapshot(subject, html, url.origin, env);
+    const draft = await env.URSULA_STUDIO.studioCampaign({
+        siteKey: site.site_key,
+        listId,
+        subject,
+        html: html.replaceAll('{{view_in_browser_url}}', viewUrl)
+    });
+    if (draft?.error) return jsonResponse(draft, 409, allowedOrigin);
+    if (draft?.draftId) return jsonResponse({ ...draft, success: true, status: 'draft', sent: 0, failed: 0 }, 201, allowedOrigin);
+    return jsonResponse({ error: 'DraftServiceUnavailable' }, 503, allowedOrigin);
 }
 
 async function handleEmailStudioGetDrafts(site, env, allowedOrigin) {
