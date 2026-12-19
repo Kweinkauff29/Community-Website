@@ -16,6 +16,16 @@
     section{position:relative;margin:0 0 8px;width:min(400px,calc(100vw - 36px));height:min(610px,calc(100dvh - 92px));background:white;border:1px solid #d0dddd;border-radius:16px;overflow:hidden;box-shadow:0 9px 34px #122e3b35}
     .panel-close{position:absolute;top:12px;right:10px;z-index:1;width:32px;height:32px;border-radius:8px;background:#ffffff18;font-size:1.2rem}.panel-close:focus-visible{outline-color:white}
     iframe{width:100%;height:100%;border:0;display:block}
+    @media(max-width:600px){
+      :host{bottom:max(12px,env(safe-area-inset-bottom));right:max(12px,env(safe-area-inset-right))}
+      section{
+        width:calc(100vw - max(12px,env(safe-area-inset-right)) - max(12px,env(safe-area-inset-left)));
+        height:min(610px,calc(var(--assistant-visible-height,100dvh) - max(12px,env(safe-area-inset-bottom)) - max(12px,env(safe-area-inset-top))));
+        margin:0
+      }
+      :host([data-open]){bottom:calc(var(--assistant-keyboard-inset,0px) + max(12px,env(safe-area-inset-bottom)))}
+      :host([data-open]) .launch{display:none}
+    }
     .nudge{position:absolute;right:0;bottom:calc(100% + 10px);display:flex;align-items:stretch;width:max-content;max-width:min(280px,calc(100vw - 36px));background:#fff;border:1px solid #c7ddda;border-radius:13px;box-shadow:0 5px 20px #10292e27}
     .nudge button{color:#123c47;background:transparent}
     .nudge-open{padding:10px 5px 10px 12px;text-align:left}
@@ -63,6 +73,15 @@
   const promptKey = 'sneak-assistant-invitation:' + site;
   let promptTimer;
   let hideTimer;
+  let viewportListeners;
+
+  function updateVisibleViewport() {
+    const viewport = window.visualViewport;
+    if (!viewport) return;
+    host.style.setProperty('--assistant-visible-height', viewport.height + 'px');
+    host.style.setProperty('--assistant-keyboard-inset',
+      Math.max(0, window.innerHeight - viewport.height - viewport.offsetTop) + 'px');
+  }
 
   function consumeInvitation() {
     clearTimeout(promptTimer);
@@ -80,6 +99,15 @@
       panel.append(frame);
     }
     panel.hidden = !open;
+    host.toggleAttribute('data-open', open);
+    viewportListeners?.abort();
+    if (open && window.visualViewport) {
+      viewportListeners = new AbortController();
+      const options = { passive: true, signal: viewportListeners.signal };
+      window.visualViewport.addEventListener('resize', updateVisibleViewport, options);
+      window.visualViewport.addEventListener('scroll', updateVisibleViewport, options);
+      updateVisibleViewport();
+    }
     launcher.setAttribute('aria-expanded', String(open));
     label.textContent = open ? 'Hide assistant' : 'Ask a question';
     (open ? close : launcher).focus();

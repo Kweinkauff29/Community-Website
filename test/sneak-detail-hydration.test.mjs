@@ -56,7 +56,8 @@ describe('SNEAK IDX listing detail and multi-photo regression', () => {
 
     test('exposes a native sign-in dialog and labeled inquiry controls', () => {
         assert.match(uiSource, /<dialog[^>]+id="consumerAuthModal"[^>]+aria-labelledby="consumerAuthTitle"/);
-        assert.match(uiSource, /<input[^>]+id="consumerEmailInput"[^>]+autofocus/);
+        assert.match(uiSource, /<button[^>]+id="consumerAuthClose"[^>]+autofocus/);
+        assert.doesNotMatch(uiSource, /<input[^>]+id="consumerEmailInput"[^>]+autofocus/);
         for (const id of ['contactName', 'contactEmail', 'contactPhone', 'contactIntent', 'contactMessage']) {
             assert.match(uiSource, new RegExp(`<label for="${id}">`));
         }
